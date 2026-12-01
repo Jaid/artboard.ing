@@ -1301,10 +1301,10 @@ try {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '50')
       input.dispatchEvent(new Event('input', {bubbles: true}))
     })
-    await page.waitForFunction(id => globalThis.artboarding!.projectStore.state.layers.find(item => item.id === id)!.opacity === 0.5, {}, id)
-    const alpha = await page.evaluate(id => {
+    await page.waitForFunction(layerId => globalThis.artboarding!.projectStore.state.layers.find(item => item.id === layerId)!.opacity === 0.5, {}, id)
+    const alpha = await page.evaluate(layerId => {
       const h = globalThis.artboarding!
-      const layer = h.projectStore.state.layers.find(item => item.id === id)!
+      const layer = h.projectStore.state.layers.find(item => item.id === layerId)!
       const {canvas} = h.renderRegion({
         layers: [layer],
         region: layer.rect,
@@ -1317,13 +1317,13 @@ try {
       return canvas.getContext('2d')!.getImageData(4, 4, 1, 1).data[3]
     }, id)
     assert.ok(Math.abs(alpha - 128) <= 2, `alpha ${alpha}`)
-    await page.evaluate(id => globalThis.artboarding!.actions.updateLayer(id, {opacity: 1}), id)
+    await page.evaluate(layerId => globalThis.artboarding!.actions.updateLayer(layerId, {opacity: 1}), id)
     await page.click('[title="Select A localized detail repair"]', {button: 'right'})
     await page.waitForSelector('[role="menu"]')
     await button('Hide layer')
     await page.waitForSelector('[aria-label="Show layer"]')
     await page.click('[aria-label="Show layer"]')
-    await page.waitForFunction(id => globalThis.artboarding!.projectStore.state.layers.find(item => item.id === id)!.visible, {}, id)
+    await page.waitForFunction(layerId => globalThis.artboarding!.projectStore.state.layers.find(item => item.id === layerId)!.visible, {}, id)
     assert.equal(await page.$('[aria-label="Show layer"]'), null)
     await page.evaluate(() => {
       globalThis.artboarding!.actions.selectLayer(null)
@@ -1336,12 +1336,12 @@ try {
     const toggle = await page.waitForSelector('[data-testid="content-aware"]:not(:disabled)')
     const start = performance.now()
     await toggle!.click()
-    await page.waitForFunction(id => {
-      const layer = globalThis.artboarding!.projectStore.state.layers.find(item => item.id === id)!
+    await page.waitForFunction(layerId => {
+      const layer = globalThis.artboarding!.projectStore.state.layers.find(item => item.id === layerId)!
       return layer.contentAware === true && Boolean(layer.alignment)
     }, {timeout: 30_000}, id)
     console.log(`  first analysis took ${Math.round(performance.now() - start)} ms`)
-    const toggles = await page.evaluate(async id => {
+    const toggles = await page.evaluate(async layerId => {
       const h = globalThis.artboarding!
       const results: Array<{
         checked: boolean
@@ -1354,7 +1354,7 @@ try {
         input.click()
         results.push({
           ms: performance.now() - begin,
-          enabled: h.projectStore.state.layers.find(item => item.id === id)!.contentAware,
+          enabled: h.projectStore.state.layers.find(item => item.id === layerId)!.contentAware,
           checked: false,
         })
         await new Promise(resolve => requestAnimationFrame(resolve))
@@ -1367,7 +1367,7 @@ try {
     assert.deepEqual(toggles.map(item => item.checked), [false, true, false, true])
     assert.ok(toggles.every(item => item.ms < 100), JSON.stringify(toggles))
     await page.click('[data-testid="content-aware"]')
-    assert.equal(await page.evaluate(id => globalThis.artboarding!.projectStore.state.layers.find(item => item.id === id)!.contentAware, id), false)
+    assert.equal(await page.evaluate(layerId => globalThis.artboarding!.projectStore.state.layers.find(item => item.id === layerId)!.contentAware, id), false)
   })
   await check('Adjustment sliders edit the selected layer and render like the reference color math', async () => {
     const id = await page.evaluate(() => globalThis.artboarding!.editorStore.state.selectedLayerId!)
@@ -1376,9 +1376,9 @@ try {
     for (let index = 0; index < 10; index++) {
       await page.keyboard.press('ArrowRight')
     }
-    assert.deepEqual(await page.evaluate(id => globalThis.artboarding!.projectStore.state.layers.find(item => item.id === id)!.adjustments, id), {saturation: 0.1})
+    assert.deepEqual(await page.evaluate(layerId => globalThis.artboarding!.projectStore.state.layers.find(item => item.id === layerId)!.adjustments, id), {saturation: 0.1})
     await button('Reset adjustments')
-    assert.equal(await page.evaluate(id => globalThis.artboarding!.projectStore.state.layers.find(item => item.id === id)!.adjustments, id), undefined)
+    assert.equal(await page.evaluate(layerId => globalThis.artboarding!.projectStore.state.layers.find(item => item.id === layerId)!.adjustments, id), undefined)
     const adjustments = {
       brightness: 0.15,
       contrast: 0.3,
@@ -1387,7 +1387,7 @@ try {
       vibrance: 0.5,
       temperature: -0.35,
     }
-    const sample = await page.evaluate(async adjustments => {
+    const sample = await page.evaluate(async settings => {
       const h = globalThis.artboarding!
       const side = 48
       const source = new OffscreenCanvas(side, side)
@@ -1427,7 +1427,7 @@ try {
           height: side,
         },
       }
-      const read = (layerAdjustments?: typeof adjustments) => [...h.renderRegion({
+      const read = (layerAdjustments?: typeof settings) => [...h.renderRegion({
         layers: [{
           ...layer,
           adjustments: layerAdjustments,
@@ -1439,10 +1439,11 @@ try {
         },
         measureEmpty: false,
       }).canvas.getContext('2d')!.getImageData(0, 0, side, side).data]
+      const probe = new OffscreenCanvas(1, 1)
       return {
         source: read(),
-        adjusted: read(adjustments),
-        webgl: new OffscreenCanvas(1, 1).getContext('webgl2') !== null,
+        adjusted: read(settings),
+        webgl: probe.getContext('webgl2') !== null,
       }
     }, adjustments)
     const parameters = getAdjustmentParameters(adjustments)

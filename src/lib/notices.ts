@@ -39,3 +39,7 @@ export const getErrorMessage = (error: unknown): string => {
   }
   return String(error)
 }
+
+export const notifyError = (error: unknown) => {
+  notify('error', getErrorMessage(error))
+}

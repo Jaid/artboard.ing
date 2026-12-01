@@ -15,6 +15,7 @@ import {renderRegion} from '#src/lib/composite.ts'
 import {editable} from '#src/lib/editable.ts'
 import {getIngredientOrientation} from '#src/lib/ingredientOrientation.ts'
 import {describeModel} from '#src/lib/models/index.ts'
+import {notifyError} from '#src/lib/notices.ts'
 import {flipTitles, rotationTitles} from '#src/lib/orientation.ts'
 import {editorStore, projectStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
@@ -220,7 +221,11 @@ function CopyButton({text}: {text: string}) {
     const timer = setTimeout(() => setCopied(false), 1500)
     return () => clearTimeout(timer)
   }, [copied])
-  return <IconButton className={css.copy} icon={copied ? Check : Copy} size={13} title={copied ? 'Copied' : 'Copy the prompt'} onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))} />
+  const copy = async () => {
+    await navigator.clipboard.writeText(text)
+    setCopied(true)
+  }
+  return <IconButton className={css.copy} icon={copied ? Check : Copy} size={13} title={copied ? 'Copied' : 'Copy the prompt'} onClick={() => void copy().catch(notifyError)} />
 }
 /** position 0: the live frame view, rendered as large as the dialog shows it */
 function FrameDetails() {

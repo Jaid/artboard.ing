@@ -503,7 +503,7 @@ async function runShot(task: GenerationTask, inputs: PreparedInputs, job: Job, s
     }))
     const updated = existed && getLayer(job.layerId)
     if (updated && updated.contentAware && supportsContentAwareAlignment(updated)) {
-      void setContentAwareAlignment(updated.id, true)
+      setContentAwareAlignment(updated.id, true)
     }
   } catch (error) {
     failJob(task, job, signal, error)

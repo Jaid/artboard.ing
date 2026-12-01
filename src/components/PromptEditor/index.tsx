@@ -7,6 +7,7 @@ import {useEffect, useRef, useState} from 'react'
 import {setPrompt} from '#src/lib/actions.ts'
 import {getDroppedReference, isIngredientDrag, isReferenceDrag} from '#src/lib/collectionDrag.ts'
 import {generate} from '#src/lib/generation.ts'
+import {notifyError} from '#src/lib/notices.ts'
 import {findReferences} from '#src/lib/prompt.ts'
 import {insertIntoPrompt, padInsertion, registerPromptInserter} from '#src/lib/promptEditor.ts'
 import {editorStore, projectStore} from '#src/lib/state.ts'
@@ -332,7 +333,7 @@ const PromptEditor = () => {
       label: 'Generate',
       keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
       run: () => {
-        void generate()
+        generate().catch(notifyError)
       },
     })
     registerPromptInserter((text, client) => insertAt(editor, monaco, text, client ? editor.getTargetAtClientPoint(client.x, client.y)?.position ?? undefined : undefined))

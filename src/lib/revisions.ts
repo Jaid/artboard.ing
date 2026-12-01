@@ -107,7 +107,7 @@ export const showRevision = (id: string, index: number) => {
   const shown = getLayer(id)
   // Content-aware alignment stays on across revisions; a revision that was never analyzed is registered now.
   if (shown?.contentAware && !shown.alignment && supportsContentAwareAlignment(shown)) {
-    void setContentAwareAlignment(id, true)
+    setContentAwareAlignment(id, true)
   }
 }
 

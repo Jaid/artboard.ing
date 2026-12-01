@@ -14,11 +14,13 @@ import {fitViewToFrame, setModel} from '#src/lib/actions.ts'
 import {persistenceStore, startAutosave} from '#src/lib/autosave.ts'
 import {installDebugHandle} from '#src/lib/debug.ts'
 import {refreshImageCatalog} from '#src/lib/models/index.ts'
+import {notifyError} from '#src/lib/notices.ts'
 import {installShortcuts} from '#src/lib/shortcuts.ts'
 import {editorStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
 import {initializeTheme} from '#src/lib/theme.ts'
 import {viewportReady} from '#src/lib/viewport.ts'
+import {searchParams} from '#src/queryParameters.ts'
 
 import css from './style.module.sass'
 
@@ -29,10 +31,10 @@ async function initialize() {
   }
   initialized = true
   initializeTheme()
-  if (import.meta.env.DEV || new URLSearchParams(location.search).get('debug') === 'true') {
+  if (import.meta.env.DEV || searchParams.get('debug') === 'true') {
     installDebugHandle()
   }
-  void refreshImageCatalog().then(() => setModel(editorStore.state.modelId))
+  refreshImageCatalog().then(() => setModel(editorStore.state.modelId)).catch(notifyError)
   const restored = await startAutosave()
   await viewportReady
   if (!restored) {
@@ -52,7 +54,7 @@ export default function App() {
   const hydrated = useStore(persistenceStore, state => state.hydrated)
   const stacked = useSyncExternalStore(subscribe, () => typeof matchMedia === 'function' && matchMedia(query).matches, () => false)
   useEffect(() => {
-    void initialize()
+    initialize().catch(notifyError)
     return installShortcuts()
   }, [])
   return <div className={css.container} aria-busy={!hydrated}>

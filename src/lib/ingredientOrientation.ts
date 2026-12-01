@@ -187,7 +187,7 @@ export async function setIngredientOrientation(id: string, patch: Partial<Orient
     // Content-aware alignment stays on; the new pixels are registered like a newly shown revision.
     for (const layer of projectStore.state.layers) {
       if (!before.layers.includes(layer) && layer.contentAware && !layer.alignment && supportsContentAwareAlignment(layer)) {
-        void setContentAwareAlignment(layer.id, true)
+        setContentAwareAlignment(layer.id, true)
       }
     }
   } finally {

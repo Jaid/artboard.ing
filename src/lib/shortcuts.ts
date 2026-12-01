@@ -5,6 +5,7 @@ import {persistenceStore} from './autosave.ts'
 import {routeDroppedFiles} from './drop.ts'
 import {editable} from './editable.ts'
 import {generate} from './generation.ts'
+import {notifyError} from './notices.ts'
 import {editorStore, projectStore} from './state.ts'
 import {zoomBy} from './viewport.ts'
 
@@ -33,7 +34,7 @@ const handleKeyDown = (event: KeyboardEvent) => {
       return
     }
     event.preventDefault()
-    void generate()
+    generate().catch(notifyError)
     return
   }
   if (editable(event.target)) {
@@ -124,7 +125,7 @@ const handlePaste = (event: ClipboardEvent) => {
   }
   event.preventDefault()
   const editor = document.activeElement?.closest('[data-drop-target="editor"]')
-  void routeDroppedFiles(files, editor ? 'editor' : 'canvas')
+  routeDroppedFiles(files, editor ? 'editor' : 'canvas').catch(notifyError)
 }
 export const installShortcuts = () => {
   addEventListener('keydown', handleKeyDown)

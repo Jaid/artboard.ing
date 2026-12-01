@@ -5,6 +5,7 @@ import {createContext, use, useState} from 'react'
 import {useDropzone} from 'react-dropzone'
 
 import {routeDroppedFiles} from '#src/lib/drop.ts'
+import {notifyError} from '#src/lib/notices.ts'
 
 import css from './style.module.sass'
 
@@ -46,7 +47,7 @@ const Dropzone = ({children}: PropsWithChildren) => {
     if (files.length === 0) {
       return
     }
-    void routeDroppedFiles(files, dropTarget, getEventPoint(event))
+    routeDroppedFiles(files, dropTarget, getEventPoint(event)).catch(notifyError)
   }
   const {getInputProps, getRootProps, isDragActive} = useDropzone({
     autoFocus: true,

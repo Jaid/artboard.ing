@@ -8,7 +8,7 @@ import {exportIngredient, openExportDialog} from '#src/lib/exporting.ts'
 import {transformIngredient} from '#src/lib/generation.ts'
 import {getIngredientOrientation, getSourceAssetId, orientationStore, setIngredientOrientation} from '#src/lib/ingredientOrientation.ts'
 import {getModel} from '#src/lib/models/index.ts'
-import {getErrorMessage, notify} from '#src/lib/notices.ts'
+import {notifyError} from '#src/lib/notices.ts'
 import {flips, flipTitles, rotations, rotationTitles} from '#src/lib/orientation.ts'
 import {editorStore, projectStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
@@ -58,21 +58,17 @@ function OrientationRows({ingredient}: {ingredient: Ingredient}) {
   const pending = useStore(orientationStore, state => state.pending.get(ingredient.id))
   const shown = pending ?? getIngredientOrientation(ingredient)
   const available = Boolean(useAsset(getSourceAssetId(ingredient)))
-  const apply = async (patch: Partial<Orientation>) => {
-    try {
-      await setIngredientOrientation(ingredient.id, patch)
-    } catch (error) {
-      notify('error', getErrorMessage(error))
-    }
+  const apply = (patch: Partial<Orientation>) => {
+    setIngredientOrientation(ingredient.id, patch).catch(notifyError)
   }
   return <>
     <MenuRow label='Rotation'>
-      <select aria-busy={Boolean(pending)} aria-label='Rotation' data-testid='collection-rotation' disabled={!available} value={shown.rotation} onChange={event => void apply({rotation: Number(event.currentTarget.value) as Rotation})}>
+      <select aria-busy={Boolean(pending)} aria-label='Rotation' data-testid='collection-rotation' disabled={!available} value={shown.rotation} onChange={event => apply({rotation: Number(event.currentTarget.value) as Rotation})}>
         {rotations.map(rotation => <option key={rotation} value={rotation}>{rotationTitles[rotation]}</option>)}
       </select>
     </MenuRow>
     <MenuRow label='Flip'>
-      <select aria-busy={Boolean(pending)} aria-label='Flip' data-testid='collection-flip' disabled={!available} value={shown.flip} onChange={event => void apply({flip: event.currentTarget.value as Flip})}>
+      <select aria-busy={Boolean(pending)} aria-label='Flip' data-testid='collection-flip' disabled={!available} value={shown.flip} onChange={event => apply({flip: event.currentTarget.value as Flip})}>
         {flips.map(flip => <option key={flip} value={flip}>{flipTitles[flip]}</option>)}
       </select>
     </MenuRow>

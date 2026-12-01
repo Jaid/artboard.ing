@@ -7,6 +7,7 @@ import {RotateCw, X} from 'lucide-react'
 import {getLayer} from '#src/lib/actions.ts'
 import {dismissJob, generate, reroll} from '#src/lib/generation.ts'
 import {getModel} from '#src/lib/models/index.ts'
+import {notifyError} from '#src/lib/notices.ts'
 import {useElapsedSeconds} from '#src/lib/useElapsedSeconds.ts'
 
 import css from './style.module.sass'
@@ -38,16 +39,16 @@ const JobOverlay = ({jobs, rect}: Props) => {
     dismiss()
     // Once a sibling shot has landed, or for a failed reroll, the retry rerolls the layer with its captured inputs; otherwise it captures the frame again.
     if (getLayer(layerId)) {
-      void reroll(layerId, failed.length)
+      reroll(layerId, failed.length).catch(notifyError)
       return
     }
-    void generate({
+    generate({
       frame,
       prompt,
     }, {
       layerId,
       shots: failed.length,
-    })
+    }).catch(notifyError)
   }
   const error = failed[0]?.error ?? 'Generation failed'
   return <div

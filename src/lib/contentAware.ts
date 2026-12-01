@@ -42,7 +42,10 @@ const storeAlignment = (assetId: string, alignment: LayerAlignment) => projectSt
  * Turns content-aware alignment on or off for a generated layer.
  * The first activation registers the output against its captured canvas input in a worker; afterwards toggling is instant.
  */
-export async function setContentAwareAlignment(id: string, enabled: boolean) {
+export const setContentAwareAlignment = (id: string, enabled: boolean) => {
+  align(id, enabled).catch((error: unknown) => notify('error', `Content-aware alignment failed: ${getErrorMessage(error)}`))
+}
+async function align(id: string, enabled: boolean) {
   const layer = getLayer(id)
   if (!layer || !supportsContentAwareAlignment(layer) || contentAwareStore.state.pending.has(id)) {
     return
@@ -86,8 +89,6 @@ export async function setContentAwareAlignment(id: string, enabled: boolean) {
     if (!alignment.applied) {
       notify('info', `No reliable drift was found (${registration.reason}). The layer stays where it was generated.`)
     }
-  } catch (error) {
-    notify('error', `Content-aware alignment failed: ${getErrorMessage(error)}`)
   } finally {
     release()
     setPending(id, false)

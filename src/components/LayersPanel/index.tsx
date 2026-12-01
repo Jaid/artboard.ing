@@ -115,7 +115,7 @@ function ContentAwareToggle({layer}: {layer: Layer}) {
   const supported = supportsContentAwareAlignment(layer)
   const unmatched = layer.contentAware && layer.alignment && !layer.alignment.applied
   return <label className={css.checkbox} title={supported ? 'Registers the output onto the canvas it was generated from, in case the model shifted or zoomed the content. The first activation analyzes the images; later toggles are instant.' : 'Only available for generations that had canvas content in their frame'}>
-    <input aria-busy={pending} checked={Boolean(layer.contentAware)} data-testid='content-aware' disabled={!supported || pending} type='checkbox' onChange={event => void setContentAwareAlignment(layer.id, event.currentTarget.checked)} />
+    <input aria-busy={pending} checked={Boolean(layer.contentAware)} data-testid='content-aware' disabled={!supported || pending} type='checkbox' onChange={event => setContentAwareAlignment(layer.id, event.currentTarget.checked)} />
     Content-aware alignment{pending ? ' · analyzing…' : (unmatched ? ' · no drift found' : '')}
   </label>
 }

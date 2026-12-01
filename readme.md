@@ -216,7 +216,7 @@ bun run test-browser
 bun run test-browser --development
 ```
 
-`bun run check` runs type checking, unit/component tests, the production build and the production browser suite. Set `CHROME_PATH` when Chrome is not in a standard location. Tests use a temporary browser profile; they do not access your normal Chrome profile.
+`bun run check` runs TypeScript and ESLint checks, unit/component tests, the production build and the production browser suite. Set `CHROME_PATH` when Chrome is not in a standard location. Tests use a temporary browser profile; they do not access your normal Chrome profile.
 
 Browser checks include real PNG, SVG and JPEG XL imports, zero-delay Monaco typing, frame ratio snapping, imported-image transforms, cancellation, request capture, generated-layer locking, mask pixel invariants, native-detail raster exports, original-byte and lossless collection exports, PNG clipboard write/read, portable projects, autosave recovery and responsive dark/light layouts.
 

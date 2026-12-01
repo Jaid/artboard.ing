@@ -62,11 +62,10 @@ describe('project validation', () => {
     })).toThrow()
   })
   test('generated entries keep their request capture and its images, transforms without a frame', () => {
-    const {frame, ...capture} = createEvidence('transform', {
+    const capture = {...createEvidence('transform', {
       outputAssetId: 'asset-1',
       referenceAssetIds: ['sent-reference'],
-    })
-    expect(frame).toBeDefined()
+    }), frame: undefined}
     const document = createDocument({ingredients: [createIngredient(1, {
       kind: 'generated',
       evidence: capture,
@@ -79,13 +78,20 @@ describe('project validation', () => {
         canvasAssetId: 'captured-canvas',
         outputAssetId: 'out-canvas',
       }),
+    }), createIngredient(3, {
+      assetId: 'recreated-from-turned-layer',
+      kind: 'generated',
+      evidence: createEvidence('another-shot'),
     })]})
     const parsed = parseProjectDocument(structuredClone(document))
     expect(parsed.ingredients.map(item => item.evidence)).toEqual(document.ingredients.map(item => item.evidence))
-    expect([...collectDocumentAssetIds([parsed])].toSorted()).toEqual(['asset-1', 'captured-canvas', 'out-canvas', 'out-turned', 'sent-reference'])
+    expect(collectDocumentAssetIds([parsed])).toEqual(new Set(['asset-1', 'captured-canvas', 'out-canvas', 'out-turned', 'out-another-shot', 'recreated-from-turned-layer', 'sent-reference']))
   })
-  test('a request capture must belong to a generated entry and describe its original image', () => {
-    const evidence = createEvidence('a', {outputAssetId: 'asset-1'})
+  test('only generated entries can have captures and transforms must retain their original output', () => {
+    const evidence = {
+      ...createEvidence('a', {outputAssetId: 'asset-1'}),
+      frame: undefined,
+    }
     for (const ingredient of [createIngredient(1, {evidence}), createIngredient(1, {
       kind: 'generated',
       evidence: {
@@ -97,19 +103,25 @@ describe('project validation', () => {
     }
   })
   test('layer captures still need the frame their result was placed in', () => {
-    const {frame, ...capture} = createEvidence('a')
-    expect(frame).toBeDefined()
+    const evidence = createEvidence('a')
     const generated = {
       ...layer,
       kind: 'generated',
     }
     expect(parseLayers({
       ...generated,
-      evidence: createEvidence('a'),
+      evidence,
     }).layers[0].evidence?.frame).toEqual(createRect(100, 100))
     expect(() => parseLayers({
       ...generated,
-      evidence: capture,
+      evidence: {
+        ...evidence,
+        frame: undefined,
+      },
+    })).toThrow()
+    expect(() => parseLayers({
+      ...layer,
+      evidence,
     })).toThrow()
   })
   test('hidden layers still keep their source images reachable', () => {

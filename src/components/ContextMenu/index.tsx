@@ -80,7 +80,7 @@ export default function ContextMenu() {
       })}
       {layer.kind === 'generated' && layer.evidence && button(shots > 1 ? `Reroll ${shots}×` : 'Reroll', () => reroll(layer.id))}
       {button('Use as prompt reference', async () => {
-        const ingredient = await referenceAsset(layer.assetId, layer.name, layer.kind)
+        const ingredient = await referenceAsset(layer.assetId, layer.name, layer.kind, layer.evidence)
         insertIntoPrompt(`![${ingredient.index}]`)
       })}
       {button(getTransformLabel(layer), () => {

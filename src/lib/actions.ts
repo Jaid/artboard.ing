@@ -301,7 +301,7 @@ const getNextIngredientIndex = () => {
 }
 
 /** Builds a numbered collection entry. The number is reserved immediately, so it is never handed out twice. */
-export async function createIngredient(asset: Asset, name: string, kind: Ingredient['kind']): Promise<Ingredient> {
+export async function createIngredient(asset: Asset, name: string, kind: Ingredient['kind'], evidence?: Ingredient['evidence']): Promise<Ingredient> {
   const index = getNextIngredientIndex()
   return {
     id: createId(),
@@ -309,6 +309,7 @@ export async function createIngredient(asset: Asset, name: string, kind: Ingredi
     assetId: asset.id,
     name,
     kind,
+    evidence,
     thumbnail: await createThumbnailDataUrl(asset.bitmap),
     createdAt: Date.now(),
   }

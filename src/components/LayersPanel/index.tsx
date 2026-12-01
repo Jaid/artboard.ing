@@ -9,13 +9,14 @@ import ModelIcon from '#component/ModelIcon'
 import {selectLayer, updateLayer} from '#src/lib/actions.ts'
 import {adjustmentKeys, toGamma} from '#src/lib/adjustments/index.ts'
 import {assets} from '#src/lib/assets.ts'
+import {openCollectionDialog} from '#src/lib/collectionDialog.ts'
 import {useHoveredCollectionAssetId} from '#src/lib/collectionHover.ts'
 import {contentAwareStore, setContentAwareAlignment, supportsContentAwareAlignment} from '#src/lib/contentAware.ts'
 import {openContextMenu} from '#src/lib/contextMenu.ts'
 import {getActiveAlignment} from '#src/lib/layerGeometry.ts'
 import {getMaskAlpha} from '#src/lib/mask.ts'
 import {describeModel} from '#src/lib/models/index.ts'
-import {getRevisionIndex, getRevisions, stepRevision} from '#src/lib/revisions.ts'
+import {findRevisionIngredient, getRevisionIndex, getRevisionIndices, getRevisions, stepRevision} from '#src/lib/revisions.ts'
 import {defaultGeneratedMask, defaultImportedMask, editorStore, projectStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
 
@@ -90,16 +91,27 @@ function OpacitySlider({layer}: {layer: Layer}) {
   const set = (next: number) => updateLayer(layer.id, {opacity: next}, {coalesceKey: `opacity:${layer.id}`})
   return <label className={css.slider} title='Double-click to reset'><span>Opacity</span><input aria-label={`Opacity of ${layer.name}`} data-testid='opacity' max={100} min={0} step={1} type='range' value={Math.round(value * 100)} onChange={event => set(Number(event.currentTarget.value) / 100)} onDoubleClick={() => set(1)} /><output>{Math.round(value * 100)}%</output></label>
 }
-/** “generation ‹ 2/3 ›”: cycles through the shots of a rerolled generation */
+/** “generation ‹ 2/3 ›”: the triangles cycle through the shots of a generation, the count opens them in the collection dialog */
 function RevisionSelector({layer, highlighted}: {
   highlighted: boolean
   layer: Layer
 }) {
-  const count = getRevisions(layer).length
+  const ingredients = useStore(projectStore, state => state.ingredients)
+  const revisions = getRevisions(layer)
   const index = getRevisionIndex(layer)
+  const count = revisions.length
+  const indices = getRevisionIndices(layer, ingredients)
+  const viewable = indices.length > 0
+  const openRevisions = () => {
+    // The shown revision opens first; if its collection item was deleted, the first remaining one does.
+    const opened = findRevisionIngredient(revisions[index], ingredients)?.index ?? indices.at(0)
+    if (opened !== undefined) {
+      openCollectionDialog(opened, layer.id)
+    }
+  }
   return <span className={clsx(css.revisions, highlighted && css.highlighted)} data-highlighted={highlighted || undefined} data-testid='revision-selector'>
     <button className={css.revisionStep} aria-label={`Show the previous revision of ${layer.name}`} disabled={index === 0} type='button' onClick={() => stepRevision(layer.id, -1)}>◂</button>
-    <span className={css.revisionCount}>{index + 1}/{count}</span>
+    <button className={css.revisionCount} aria-haspopup='dialog' aria-label={`Show the ${count} revisions of ${layer.name}`} data-testid='revision-count' disabled={!viewable} title={viewable ? 'Show the revisions in the collection dialog · ← and → step through them' : 'The collection items of these revisions were deleted'} type='button' onClick={openRevisions}>{index + 1}/{count}</button>
     <button className={css.revisionStep} aria-label={`Show the next revision of ${layer.name}`} disabled={index >= count - 1} type='button' onClick={() => stepRevision(layer.id, 1)}>▸</button>
   </span>
 }

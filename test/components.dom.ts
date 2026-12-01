@@ -323,11 +323,12 @@ describe('collection dialog', () => {
     fireEvent.contextMenu(tile)
     expect(menu.container.querySelector('[role="menu"]')!.innerHTML).toBe(dialogMenu.innerHTML)
   })
-  test('a generation shows its prompt and inference details, found in its layer for entries without their own capture', async () => {
+  test('a generation shows its prompt, inputs and inference details without a canvas layer', async () => {
     act(() => resetProject({
-      layers: [createLayer('generated', {
+      ingredients: [createIngredient(1, {
         assetId: 'out-a',
         kind: 'generated',
+        name: 'A witch on a broom',
         evidence: createEvidence('a', {
           prompt: 'A witch on a broom',
           compiledPrompt: 'A witch [image 2] on a broom',
@@ -337,11 +338,6 @@ describe('collection dialog', () => {
           quality: 'high',
           cost: 0.025,
         }),
-      })],
-      ingredients: [createIngredient(1, {
-        assetId: 'out-a',
-        kind: 'generated',
-        name: 'A witch on a broom',
       })],
     }))
     const {container} = await renderComponent('CollectionDialog')
@@ -409,6 +405,80 @@ describe('collection dialog', () => {
     expect(document.activeElement).toBe(menuItems(dialog)[1])
     press('ArrowLeft', item)
     expect(collectionDialogStore.state.index).toBe(5)
+  })
+  test('the revision count of a layer opens its revisions, and the arrow keys stay among them', async () => {
+    const layers = [createLayer('base'), createLayer('gen', {
+      assetId: 'out-b',
+      kind: 'generated',
+      name: 'Cat',
+      evidence: createEvidence('b'),
+      revision: 1,
+      revisions: [revision('a'), revision('b'), revision('c'), revision('d')],
+    })]
+    act(() => {
+      // The collection item of revision c was deleted.
+      resetProject({
+        layers,
+        ingredients: [createIngredient(1), createIngredient(2, {
+          assetId: 'out-a',
+          kind: 'generated',
+        }), createIngredient(4, {
+          assetId: 'out-b',
+          kind: 'generated',
+        }), createIngredient(5), createIngredient(6, {
+          assetId: 'out-d',
+          kind: 'generated',
+        })],
+      })
+      editorStore.set({layersPanelOpen: true})
+    })
+    const panel = await renderComponent('LayersPanel')
+    const details = await renderComponent('CollectionDialog')
+    const dialog = getDialog(details.container)
+    const press = (key: string) => act(() => {
+      dialog.dispatchEvent(new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        cancelable: true,
+      }))
+    })
+    const position = () => dialog.querySelector('[data-testid="collection-dialog-revision"]')?.textContent
+    const count = panel.container.querySelector<HTMLButtonElement>('[data-testid="revision-count"]')!
+    expect(count.textContent).toBe('2/4')
+    act(() => count.click())
+    // The shown revision opens first.
+    expect(collectionDialogStore.state).toEqual({
+      index: 4,
+      layerId: 'gen',
+    })
+    expect(dialog.open).toBe(true)
+    expect(position()).toBe('Revision 2/4 of the layer “Cat” · shown. The arrow keys only go through its revisions.')
+    press('ArrowRight')
+    expect(collectionDialogStore.state.index).toBe(6)
+    expect(position()).toBe('Revision 4/4 of the layer “Cat”. The arrow keys only go through its revisions.')
+    press('ArrowRight')
+    expect(collectionDialogStore.state.index).toBe(2)
+    press('ArrowLeft')
+    expect(collectionDialogStore.state.index).toBe(6)
+    press('ArrowUp')
+    expect(collectionDialogStore.state.index).toBe(2)
+    press('ArrowDown')
+    expect(collectionDialogStore.state.index).toBe(6)
+    // Opened from the collection, the dialog goes through all of it again.
+    act(() => openCollectionDialog(4))
+    expect(position()).toBeUndefined()
+    press('ArrowRight')
+    expect(collectionDialogStore.state.index).toBe(5)
+    press('ArrowUp')
+    expect(collectionDialogStore.state.index).toBe(0)
+    act(() => closeCollectionDialog())
+    expect(collectionDialogStore.state).toEqual({
+      index: null,
+      layerId: null,
+    })
+    // Without any of their collection items, there is nothing to show.
+    act(() => resetProject({layers}))
+    expect(count.disabled).toBe(true)
   })
   test('actions close the dialog, and so does a removed entry', async () => {
     act(() => resetProject({

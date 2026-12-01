@@ -17,13 +17,13 @@ export async function newProject() {
   resumeAutosave()
   await flushAutosave()
 }
-export async function referenceAsset(assetId: string, name: string, kind: Ingredient['kind'] = 'import') {
+export async function referenceAsset(assetId: string, name: string, kind: Ingredient['kind'], evidence?: Ingredient['evidence']) {
   const epoch = getWorkspaceEpoch()
   const existing = projectStore.state.ingredients.find(item => item.assetId === assetId)
   if (existing) {
     return existing
   }
-  const ingredient = await createIngredient(assets.require(assetId), name, kind)
+  const ingredient = await createIngredient(assets.require(assetId), name, kind, evidence)
   if (epoch !== getWorkspaceEpoch()) {
     throw new Error('The workspace changed while the reference was being prepared.')
   }
@@ -51,7 +51,8 @@ export async function captureCanvasSnapshot() {
   if (epoch !== getWorkspaceEpoch()) {
     throw new Error('The workspace changed while the snapshot was being prepared.')
   }
-  return referenceAsset(asset.id, `Snapshot ${(new Date).toLocaleTimeString([], {
+  const now = new Date
+  return referenceAsset(asset.id, `Snapshot ${now.toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
   })}`, 'snapshot')

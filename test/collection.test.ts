@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'bun:test'
 
 import {withIngredient} from '#src/lib/actions.ts'
-import {describeUsage, getIngredientEvidence} from '#src/lib/collectionDetails.ts'
+import {describeUsage} from '#src/lib/collectionDetails.ts'
 import {stepCollectionIndex} from '#src/lib/collectionDialog.ts'
 import {getIngredientFileName} from '#src/lib/exporting.ts'
 import {padInsertion} from '#src/lib/promptEditor.ts'
@@ -81,38 +81,6 @@ describe('collection details', () => {
       assetId: 'out-b',
       evidence: createEvidence('b'),
     }],
-  })
-  test('a generated entry keeps its own request capture', () => {
-    const {frame, ...capture} = createEvidence('transform', {outputAssetId: 'asset-1'})
-    expect(frame).toBeDefined()
-    const ingredient = createIngredient(1, {
-      kind: 'generated',
-      evidence: capture,
-    })
-    expect(getIngredientEvidence(ingredient, [])).toBe(capture)
-  })
-  test('entries without a capture find it in the layer or revision that holds their original image', () => {
-    expect(getIngredientEvidence(createIngredient(1, {
-      assetId: 'out-a',
-      kind: 'generated',
-    }), [generated])?.prompt).toBe('a dog')
-    // A rotated entry shows other pixels, but its original is still the generation’s output.
-    expect(getIngredientEvidence(createIngredient(2, {
-      assetId: 'out-b-turned',
-      sourceAssetId: 'out-b',
-      rotation: 90,
-      kind: 'generated',
-    }), [generated])?.id).toBe('b')
-    // An entry recreated from a layer that shows turned pixels only knows those.
-    expect(getIngredientEvidence(createIngredient(3, {
-      assetId: 'turned',
-      kind: 'generated',
-    }), [createLayer('turned', {
-      assetId: 'turned',
-      kind: 'generated',
-      evidence: createEvidence('c', {outputAssetId: 'out-c'}),
-    })])?.id).toBe('c')
-    expect(getIngredientEvidence(createIngredient(4, {assetId: 'out-a'}), [generated])).toBeUndefined()
   })
   test('usage counts the layers that show an image and those that keep it as a revision', () => {
     expect(describeUsage([generated], 'out-b')).toBe('Shown by 1 layer')

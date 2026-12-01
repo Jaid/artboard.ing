@@ -3,9 +3,9 @@ import type {GenerationEvidence, Layer} from '#src/lib/state.ts'
 import {describe, expect, test} from 'bun:test'
 
 import {collectDocumentAssetIds, parseProjectDocument} from '#src/lib/projectSchema.ts'
-import {getAssetOccurrences, getRevisionIndex, getRevisions, withAddedRevision, withRevision} from '#src/lib/revisions.ts'
+import {findRevisionIngredient, getAssetOccurrences, getRevisionIndex, getRevisionIndices, getRevisions, withAddedRevision, withRevision} from '#src/lib/revisions.ts'
 
-import {createEvidence, createLayer, createRect} from './lib/fixtures.ts'
+import {createEvidence, createIngredient, createLayer, createRect} from './lib/fixtures.ts'
 
 const rect = createRect(100, 50)
 const evidence = (id: string, extra: Partial<GenerationEvidence> = {}) => createEvidence(id, {
@@ -94,6 +94,24 @@ describe('revisions', () => {
     expect(getAssetOccurrences([rerolled, copy], 'out-a').map(item => [item.layer.id, item.buried])).toEqual([['layer', true], ['copy', false]])
     expect(getAssetOccurrences([rerolled, copy], 'out-b').map(item => [item.layer.id, item.buried])).toEqual([['layer', false]])
     expect(getAssetOccurrences([rerolled, copy], 'nothing')).toEqual([])
+  })
+  test('the collection numbers of the revisions follow the revision order and skip deleted items', () => {
+    const layer = withAddedRevision(withAddedRevision(generated, {
+      assetId: 'out-b',
+      evidence: evidence('b'),
+    }), {
+      assetId: 'out-c',
+      evidence: evidence('c'),
+    })
+    const ingredients = [createIngredient(7, {assetId: 'out-c'}), createIngredient(3, {assetId: 'out-a'}), createIngredient(9, {
+      assetId: 'turned-b',
+      evidence: evidence('b'),
+    })]
+    // The item of the second revision shows another image now, but keeps its request capture.
+    expect(getRevisions(layer).map(revision => findRevisionIngredient(revision, ingredients)?.index)).toEqual([3, 9, 7])
+    expect(getRevisionIndices(layer, ingredients)).toEqual([3, 9, 7])
+    expect(getRevisionIndices(layer, ingredients.slice(0, 2))).toEqual([3, 7])
+    expect(getRevisionIndices(layer, [])).toEqual([])
   })
   test('revisions and opacity survive the project schema, and every revision keeps its images alive', () => {
     const rerolled = {

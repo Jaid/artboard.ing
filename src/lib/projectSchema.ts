@@ -98,6 +98,9 @@ export function parseProjectDocument(value: unknown): ProjectDocument {
     }
     const captured = evidence(v.evidence)
     if (captured) {
+      if (result.kind !== 'generated') {
+        return fail()
+      }
       result.evidence = captured
     }
     if (v.revisions !== undefined) {
@@ -152,8 +155,8 @@ export function parseProjectDocument(value: unknown): ProjectDocument {
     }
     const captured = capture(v.evidence)
     if (captured) {
-      // The output of a generation is the original image of its collection entry.
-      if (result.kind !== 'generated' || captured.outputAssetId !== (result.sourceAssetId ?? result.assetId)) {
+      // A reference recreated from a turned canvas layer can start with different pixels than the raw output. Transforms have no canvas layer.
+      if (result.kind !== 'generated' || !captured.frame && captured.outputAssetId !== (result.sourceAssetId ?? result.assetId)) {
         return fail()
       }
       result.evidence = captured

@@ -86,7 +86,7 @@ export type Ingredient = {
   /** the shown image; while a rotation or flip is applied, it holds the transformed pixels of `sourceAssetId` */
   assetId: string
   createdAt: number
-  /** how a generation came to be; its output is the original image, before any rotation or flip */
+  /** request that produced the raw image, even if this entry was recreated from a reoriented canvas layer */
   evidence?: IngredientEvidence
   /** flip applied after the rotation, along the axes of the rotated image; absent means none */
   flip?: Exclude<Flip, 'none'>

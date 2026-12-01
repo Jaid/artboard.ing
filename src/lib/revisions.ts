@@ -1,4 +1,4 @@
-import type {GenerationRevision, Layer} from './state.ts'
+import type {GenerationRevision, Ingredient, Layer} from './state.ts'
 
 import {getLayer} from './actions.ts'
 import {setContentAwareAlignment, supportsContentAwareAlignment} from './contentAware.ts'
@@ -72,6 +72,15 @@ export const withAddedRevision = (layer: Layer, revision: GenerationRevision): L
     revisions,
     revision: getRevisionIndex(layer),
   }, revisions.length - 1)
+}
+
+/** the collection item of a revision: the one showing its image, or else the one keeping its request capture */
+export const findRevisionIngredient = (revision: GenerationRevision, ingredients: ReadonlyArray<Ingredient>) => ingredients.find(item => item.assetId === revision.assetId) ?? ingredients.find(item => item.evidence?.id === revision.evidence.id)
+
+/** the collection numbers of a layer’s revisions in revision order; revisions whose collection item was deleted are left out */
+export const getRevisionIndices = (layer: Layer, ingredients: ReadonlyArray<Ingredient>) => {
+  const indices = getRevisions(layer).flatMap(revision => findRevisionIngredient(revision, ingredients)?.index ?? [])
+  return [...new Set(indices)]
 }
 
 export type AssetOccurrence = {

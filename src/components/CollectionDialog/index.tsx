@@ -9,7 +9,7 @@ import CollectionMenu from '#component/CollectionMenu'
 import IconButton from '#component/IconButton'
 import {CollectionNumber} from '#component/Ingredients'
 import ModelIcon from '#component/ModelIcon'
-import {describeUsage, getIngredientEvidence, kindTitles} from '#src/lib/collectionDetails.ts'
+import {describeUsage, kindTitles} from '#src/lib/collectionDetails.ts'
 import {closeCollectionDialog, collectionDialogStore, stepCollectionDialog} from '#src/lib/collectionDialog.ts'
 import {renderRegion} from '#src/lib/composite.ts'
 import {editable} from '#src/lib/editable.ts'
@@ -17,6 +17,7 @@ import {getIngredientOrientation} from '#src/lib/ingredientOrientation.ts'
 import {describeModel} from '#src/lib/models/index.ts'
 import {notifyError} from '#src/lib/notices.ts'
 import {flipTitles, rotationTitles} from '#src/lib/orientation.ts'
+import {findRevisionIngredient, getRevisionIndex, getRevisions} from '#src/lib/revisions.ts'
 import {editorStore, projectStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
 import {useAsset} from '#src/lib/useAsset.ts'
@@ -24,7 +25,7 @@ import {useGenerationRegion} from '#src/lib/useGenerationRegion.ts'
 
 import css from './style.module.sass'
 
-/** Left and right go through the tiles, up jumps to the frame view and down to the last item. */
+/** Left and right go through the tiles, up jumps to the frame view and down to the last item. Opened for the revisions of a layer, they only go through those. */
 const collectionSteps: Record<string, CollectionStep> = {
   ArrowLeft: 'previous',
   ArrowRight: 'next',
@@ -147,7 +148,7 @@ function Title({index, kind, children}: {
 function IngredientDetails({ingredient}: {ingredient: Ingredient}) {
   const asset = useAsset(ingredient.assetId)
   const layers = useStore(projectStore, state => state.layers)
-  const evidence = getIngredientEvidence(ingredient, layers)
+  const {evidence} = ingredient
   const {rotation, flip} = getIngredientOrientation(ingredient)
   const source = asset?.url ?? ingredient.thumbnail
   const facts = [kindTitles[ingredient.kind], asset && `${formatSize(asset)} px`, asset && (mediaTypeTitles[asset.blob.type] ?? asset.blob.type), asset && formatBytes(asset.blob.size)].filter(Boolean)
@@ -159,10 +160,26 @@ function IngredientDetails({ingredient}: {ingredient: Ingredient}) {
     <Side index={ingredient.index}>
       <Title index={ingredient.index} kind={ingredient.kind}>{ingredient.name}</Title>
       <p className={css.facts}>{facts.join(' · ')}<br />{describeUsage(layers, ingredient.assetId)}{orientation && <><br />{orientation}</>}</p>
+      <RevisionPosition ingredient={ingredient} />
       {evidence && <Capture evidence={evidence} />}
       {!evidence && ingredient.kind === 'generated' && <p className={css.note}>No request capture is stored for this image.</p>}
     </Side>
   </>
+}
+/** where the item stands among the revisions of the layer the dialog was opened for, numbered like the layer’s revision selector */
+function RevisionPosition({ingredient}: {ingredient: Ingredient}) {
+  const layerId = useStore(collectionDialogStore, state => state.layerId)
+  const layer = useStore(projectStore, state => (layerId === null ? undefined : state.layers.find(item => item.id === layerId)))
+  const ingredients = useStore(projectStore, state => state.ingredients)
+  if (!layer) {
+    return null
+  }
+  const revisions = getRevisions(layer)
+  const position = revisions.findIndex(revision => findRevisionIngredient(revision, ingredients) === ingredient)
+  if (position === -1) {
+    return null
+  }
+  return <p className={css.note} data-testid='collection-dialog-revision'>Revision {position + 1}/{revisions.length} of the layer “{layer.name}”{position === getRevisionIndex(layer) && ' · shown'}. The arrow keys only go through its revisions.</p>
 }
 /** the prompt and the settings a generation was requested with */
 function Capture({evidence}: {evidence: IngredientEvidence}) {

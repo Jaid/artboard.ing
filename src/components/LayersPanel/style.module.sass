@@ -133,7 +133,19 @@
 
 .revisionCount
   min-width: 2.6em
+  padding: 0 2px
+  border: 0
+  border-radius: 3px
+  color: inherit
+  background: transparent
+  font: inherit
   text-align: center
+  &:hover:not(:disabled)
+    background: rgb(255 255 255 / 12%)
+    @include light
+      background: rgb(0 0 0 / 8%)
+  &:disabled
+    cursor: default
 
 .thumbnail
   display: grid

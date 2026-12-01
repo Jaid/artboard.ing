@@ -1,6 +1,7 @@
 import type {Rect} from '#src/lib/geometry.ts'
 import type {GenerationEvidence, Ingredient, Layer, ProjectDocument} from '#src/lib/state.ts'
 
+import {assets} from '#src/lib/assets.ts'
 import {projectStore} from '#src/lib/state.ts'
 
 export const createRect = (width: number, height: number, x = 0, y = 0): Rect => ({
@@ -60,3 +61,10 @@ export const createDocument = ({layers = [], ingredients = [], nextIngredientInd
 export const resetProject = (document: Partial<ProjectDocument> = {}) => {
   projectStore.reset(createDocument(document))
 }
+
+/** Registers an image without pixels for components that only need it to be loaded. The registry is shared, so every test needs its own ID. */
+export const loadAsset = (id: string, width = 64, height = 48) => assets.add(new Blob([], {type: 'image/png'}), {
+  bitmap: {close() {}} as ImageBitmap,
+  width,
+  height,
+}, id)

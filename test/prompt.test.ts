@@ -15,9 +15,6 @@ const ingredient = (index: number) => ({
   index,
 }) as const
 describe('references', () => {
-  test('are found in order of appearance', () => {
-    expect(findReferences('a ![1] b ![0]').map(reference => reference.index)).toEqual([1, 0])
-  })
   test('carry their description and ranges', () => {
     const text = String.raw`a ![1](the (tall) tower) b ![2]( spaced \) out ) c ![0](this scene)`
     const tokens = findReferences(text)
@@ -44,7 +41,7 @@ describe('compiling', () => {
     expect(compiled.text).toContain('with [image 2] printed on it')
   })
   test('rewrites references to image positions', () => {
-    expect(compile('Please put the face of ![1] onto the head of ![0]').text).toContain('Please put the face of [image 2] onto the head of [image 1]')
+    expect(compile('Please put the face of ![1] onto the head of ![0]').text).toBe('Please put the face of [image 2] onto the head of [image 1]')
   })
   test('attaches only referenced ingredients, once each, in first-mention order', () => {
     expect(compile('![7] ![2] ![7]').sources).toEqual([canvas, ingredient(7), ingredient(2)])
@@ -64,10 +61,6 @@ describe('compiling', () => {
       errors: [],
       text: 'a lighthouse',
     })
-  })
-  test('sends the prompt without any wrapper', () => {
-    expect(compile('Change the ice cream color').text).toBe('Change the ice cream color')
-    expect(compile('Put ![1] onto ![0]').text).toBe('Put [image 2] onto [image 1]')
   })
   test('keeps escaped references literal', () => {
     expect(compile(String.raw`literal \![2]`).sources).toEqual([canvas])

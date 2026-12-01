@@ -1,15 +1,16 @@
 import type {PersistedEditorState, StoredProject} from './persistence.ts'
 import type {ProjectDocument} from './state.ts'
 
-import queryParameters, {customModelIds, explicitQueryKeys} from '#src/queryParameters.ts'
+import queryParameters, {customModelIds, searchParams} from '#src/queryParameters.ts'
 
 import {setModel, setRatio} from './actions.ts'
 import {assets} from './assets.ts'
-import {createThumbnailDataUrl, decodeImage} from './image.ts'
+import {createThumbnailDataUrl} from './image.ts'
+import {isRecord} from './isRecord.ts'
 import {getModel} from './models/index.ts'
 import {getErrorMessage, notify} from './notices.ts'
 import {isPersistenceAvailable, loadAssets, loadProject, saveProject} from './persistence.ts'
-import {collectDocumentAssetIds, isRecord, parseEditor, parseProjectDocument} from './projectSchema.ts'
+import {collectDocumentAssetIds, parseEditor, parseProjectDocument} from './projectSchema.ts'
 import {closestRatio, isRatioString, parseRatio} from './ratio.ts'
 import {editorStore, projectStore} from './state.ts'
 import {Store} from './store/index.ts'
@@ -76,7 +77,7 @@ async function save() {
     notify('error', `Autosave failed. Save a portable project: ${message}`)
   }
 }
-export const flushAutosave = () => {
+const queueSave = () => {
   clearTimeout(timer)
   timer = undefined
   saveChain = saveChain.then(save).catch(error => {
@@ -85,6 +86,9 @@ export const flushAutosave = () => {
       error: getErrorMessage(error),
     })
   })
+}
+export const flushAutosave = () => {
+  queueSave()
   return saveChain
 }
 const scheduleSave = () => {
@@ -92,9 +96,7 @@ const scheduleSave = () => {
     return
   }
   clearTimeout(timer)
-  timer = setTimeout(() => {
-    void flushAutosave()
-  }, 600)
+  timer = setTimeout(queueSave, 600)
 }
 
 export async function rebuildThumbnails(document: ProjectDocument): Promise<ProjectDocument> {
@@ -122,40 +124,30 @@ async function restore() {
   if (stored.length !== ids.size) {
     throw new Error('Some saved images are missing. Recovery has been paused to protect the original data.')
   }
-  // Validate and decode everything before mutating the live document.
-  const decoded = await Promise.all(stored.map(async entry => ({
-    ...entry,
-    image: await decodeImage(entry.blob),
-  })))
-  // All at once: one re-render instead of one per image, which React would take for an endless update loop in larger projects.
-  await assets.addAll(decoded.map(entry => ({
-    blob: entry.blob,
-    decoded: entry.image,
-    id: entry.id,
-  })))
+  await assets.addAll(stored)
   projectStore.reset(await rebuildThumbnails(document))
   editorStore.set({
     ...editor,
-    prompt: explicitQueryKeys.has('prompt') ? queryParameters.prompt : editor.prompt,
+    prompt: searchParams.has('prompt') ? queryParameters.prompt : editor.prompt,
   })
   if (customModelIds.length) {
     setModel(customModelIds.includes(editor.modelId) ? editor.modelId : customModelIds[0])
   } else {
-    setModel(explicitQueryKeys.has('model') ? queryParameters.model : editor.modelId)
+    setModel(searchParams.has('model') ? queryParameters.model : editor.modelId)
   }
-  if (explicitQueryKeys.has('ratio')) {
+  if (searchParams.has('ratio')) {
     const model = getModel(editorStore.state.modelId)
     const requested = isRatioString(queryParameters.ratio) ? queryParameters.ratio : '1:1'
     setRatio(model.supportsRatio(requested) ? requested : closestRatio(parseRatio(requested), model.aspectRatios))
   }
   const model = getModel(editorStore.state.modelId)
-  if (explicitQueryKeys.has('resolution')) {
+  if (searchParams.has('resolution')) {
     editorStore.set({resolution: model.normalizeResolution(queryParameters.resolution)})
   }
-  if (explicitQueryKeys.has('quality')) {
-    editorStore.set({quality: model.normalizeQuality(queryParameters.quality) ?? ''})
+  if (searchParams.has('quality')) {
+    editorStore.set({quality: model.normalizeQuality(queryParameters.quality)})
   }
-  if (explicitQueryKeys.has('shots')) {
+  if (searchParams.has('shots')) {
     editorStore.set({shots: queryParameters.shots})
   }
   return true
@@ -191,7 +183,7 @@ export async function startAutosave() {
   })
   addEventListener('pagehide', () => {
     if (timer !== undefined) {
-      void flushAutosave()
+      queueSave()
     }
   })
   return restored

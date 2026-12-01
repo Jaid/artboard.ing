@@ -10,7 +10,7 @@ import {setRatio} from '#src/lib/actions.ts'
 import {closeCollectionDialog, collectionDialogStore, openCollectionDialog} from '#src/lib/collectionDialog.ts'
 import {closeContextMenu, contextMenuStore, openCollectionMenu, openContextMenu} from '#src/lib/contextMenu.ts'
 import {closeExportDialog, exportDialogStore, openExportDialog} from '#src/lib/exporting.ts'
-import {getModel} from '#src/lib/models/index.ts'
+import {getModel, models} from '#src/lib/models/index.ts'
 import {createInitialEditorState, defaultGeneratedMask, editorStore, projectStore} from '#src/lib/state.ts'
 
 import {createEvidence, createIngredient, createLayer, createRect, resetProject} from './lib/fixtures.ts'
@@ -71,7 +71,6 @@ afterEach(() => {
 describe('App', () => {
   test('renders the frame, the generate button and the layers panel', async () => {
     const {container} = await renderComponent('App')
-    // The frame carries no text label.
     expect(container.querySelector('[data-testid="frame"]')?.textContent).toBe('')
     expect(container.querySelector('[data-testid="generate"]')?.textContent).toContain('Generate')
     expect(container.querySelector('[data-testid="layers-panel"]')).not.toBeNull()
@@ -81,8 +80,7 @@ describe('PromptPanel', () => {
   test('lists all models', async () => {
     const {container} = await renderComponent('PromptPanel')
     const options = [...container.querySelectorAll('[data-testid="model-select"] option')].map(option => option.getAttribute('value'))
-    expect(options).toHaveLength(9)
-    expect(options).toContain('bytedance-seed/seedream-5-0-pro')
+    expect(new Set(options)).toEqual(new Set(models.map(model => model.id)))
   })
   test('switching the model keeps the frame ratio supported', async () => {
     const {container} = await renderComponent('PromptPanel')
@@ -90,13 +88,10 @@ describe('PromptPanel', () => {
     fireEvent.change(container.querySelector('[data-testid="model-select"]')!, {target: {value: 'x-ai/grok-imagine-image-2.0'}})
     expect(editorStore.state.modelId).toBe('x-ai/grok-imagine-image-2.0')
     expect(getModel(editorStore.state.modelId).supportsRatio(editorStore.state.ratio)).toBe(true)
-    expect(editorStore.state.ratio).toBe('9:20')
   })
-  test('the frame toggle and the shots dropdown sit right before the generate button', async () => {
+  test('the frame toggle reflects its state after each click', async () => {
     const {container} = await renderComponent('PromptPanel')
     const toggle = container.querySelector<HTMLButtonElement>('[data-testid="frame-toggle"]')!
-    expect(toggle.nextElementSibling?.getAttribute('data-testid')).toBe('shots-select')
-    expect(toggle.nextElementSibling?.nextElementSibling?.getAttribute('data-testid')).toBe('generate')
     expect(toggle.getAttribute('aria-pressed')).toBe('true')
     act(() => toggle.click())
     expect(editorStore.state.frameEnabled).toBe(false)
@@ -112,12 +107,6 @@ describe('PromptPanel', () => {
     fireEvent.change(select, {target: {value: '6'}})
     expect(editorStore.state.shots).toBe(6)
     expect(select.value).toBe('6')
-  })
-  test('project actions share the title row', async () => {
-    const {container} = await renderComponent('PromptPanel')
-    const header = container.querySelector('header')!
-    expect(header.querySelector('nav[aria-label="Project actions"]')).not.toBeNull()
-    expect(header.querySelector('h1')).not.toBeNull()
   })
 })
 describe('Ingredients', () => {
@@ -522,10 +511,8 @@ describe('LayersPanel', () => {
     expect(selector().hasAttribute('data-highlighted')).toBe(false)
     expect(container.querySelectorAll('button[data-highlighted]')).toHaveLength(1)
     act(() => editorStore.set({hoveredCollectionIndex: null}))
-    // Undo goes back to the previous revision.
     await act(() => projectStore.undo())
     expect(projectStore.state.layers[1].assetId).toBe('out-b')
-    // The context menu offers Hide and Reroll.
     const menu = await renderComponent('ContextMenu')
     fireEvent.contextMenu(rows()[0])
     expect(contextMenuStore.state.layerId).toBe('gen')

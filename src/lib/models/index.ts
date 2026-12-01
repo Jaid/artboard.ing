@@ -3,6 +3,7 @@ import type {ModelIcon, ModelTraits} from './modelTraits.ts'
 
 import queryParameters, {customModelIds} from '#src/queryParameters.ts'
 
+import {isRecord} from '../isRecord.ts'
 import {isRatioString} from '../ratio.ts'
 import {Store} from '../store/index.ts'
 import {ImageModel} from './base/ImageModel.ts'
@@ -24,21 +25,20 @@ export type ImageCatalogEntry = {
 }
 export const requestedModelIds: ReadonlyArray<string> = snapshot.data.map(row => row.id)
 const titles = ['Gemini Flash Lite', 'Gemini Flash', 'Nano Banana 2.1', 'GPT Image Sunburst', 'Flux 3', 'Grok Imagine', 'Seedream Flash', 'Seedream Lite', 'Seedream Pro']
-const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Treat discovery data as untrusted. Absence in this catalog is not a claim about account access. */
 export function parseImageCatalog(value: unknown): Array<ImageCatalogEntry> {
-  if (!record(value) || !Array.isArray(value.data)) {
+  if (!isRecord(value) || !Array.isArray(value.data)) {
     throw new Error('Invalid Image API model catalog.')
   }
   const entries: Array<ImageCatalogEntry> = []
   for (const row of value.data) {
-    if (!record(row) || typeof row.id !== 'string' || !requestedModelIds.includes(row.id) || !record(row.supported_parameters)) {
+    if (!isRecord(row) || typeof row.id !== 'string' || !requestedModelIds.includes(row.id) || !isRecord(row.supported_parameters)) {
       continue
     }
     const supported_parameters: Record<string, Capability> = {}
     for (const [key, cap] of Object.entries(row.supported_parameters)) {
-      if (!record(cap)) {
+      if (!isRecord(cap)) {
         continue
       }
       if (cap.type === 'enum' && Array.isArray(cap.values) && cap.values.every(v => typeof v === 'string')) {
@@ -195,9 +195,10 @@ export function applyImageCatalog(value: unknown) {
   const entries = parseImageCatalog(value)
   // Retain explicitly labeled snapshot records for models temporarily missing from discovery.
   catalog = new Map([...catalog, ...entries.map(row => [row.id, row] as const)])
+  const now = new Date
   catalogStore.set(state => ({
     source: 'live',
-    updatedAt: (new Date).toISOString(),
+    updatedAt: now.toISOString(),
     error: entries.length < catalogModels.length ? 'Some models are using bundled capabilities.' : '',
     revision: state.revision + 1,
   }))

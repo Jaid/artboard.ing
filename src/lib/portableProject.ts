@@ -6,7 +6,8 @@ import {flushAutosave, getPersistedEditorState, rebuildThumbnails, resumeAutosav
 import {createId} from './createId.ts'
 import {createFileName, downloadBlob} from './exporting.ts'
 import {blobToDataUrl, decodeImage} from './image.ts'
-import {collectDocumentAssetIds, isRecord, parseEditor, parseProjectDocument} from './projectSchema.ts'
+import {isRecord} from './isRecord.ts'
+import {collectDocumentAssetIds, parseEditor, parseProjectDocument} from './projectSchema.ts'
 import {editorStore, projectStore} from './state.ts'
 
 /** Local, user-initiated project export. Credentials are not part of either serialized state type. */
@@ -27,11 +28,11 @@ export async function serializeProject(): Promise<string> {
   })
 }
 export async function savePortableProject() {
-  const content = await serializeProject()
-  if (new Blob([content]).size > 200_000_000) {
+  const blob = new Blob([await serializeProject()], {type: 'application/json'})
+  if (blob.size > 200_000_000) {
     throw new Error('This project exceeds the 200 mb portable-file limit. Export a smaller workspace.')
   }
-  downloadBlob(new Blob([content], {type: 'application/json'}), createFileName('artboarding'))
+  downloadBlob(blob, createFileName('artboarding'))
 }
 
 /** Validate and decode a user-selected file before replacing the workspace. Incoming asset IDs are remapped. */
@@ -96,14 +97,9 @@ export async function openPortableProject(file: Blob | File) {
   const remap = new Map(staged.map(entry => [entry.oldId, entry.id]))
   // A generation’s layer and collection entry share one capture, which keeps sharing its new ID.
   const evidenceIds = new Map<string, string>
-  const remapEvidenceId = (id: string) => {
-    const remapped = evidenceIds.get(id) ?? createId()
-    evidenceIds.set(id, remapped)
-    return remapped
-  }
   const remapEvidence = <Evidence extends IngredientEvidence>(evidence: Evidence): Evidence => ({
     ...evidence,
-    id: remapEvidenceId(evidence.id),
+    id: evidenceIds.getOrInsertComputed(evidence.id, createId),
     outputAssetId: remap.get(evidence.outputAssetId)!,
     canvasAssetId: evidence.canvasAssetId ? remap.get(evidence.canvasAssetId)! : undefined,
     referenceAssetIds: evidence.referenceAssetIds.map(id => remap.get(id)!),

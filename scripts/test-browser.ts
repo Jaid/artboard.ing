@@ -2,11 +2,10 @@ import type {ImageRequest} from '../src/lib/imageApi.ts'
 import type {HTTPRequest, KeyInput, Page} from 'puppeteer-core'
 
 import assert from 'node:assert/strict'
-import {mkdir} from 'node:fs/promises'
 import {resolve as resolvePath} from 'node:path'
 
 import puppeteer from 'puppeteer-core'
-import {createServer, preview} from 'vite'
+import {createServer, preview as previewBuild} from 'vite'
 
 import {adjustColor, getAdjustmentParameters} from '../src/lib/adjustments/color.ts'
 import catalog from '../src/lib/models/catalog.json'
@@ -17,15 +16,14 @@ const executablePath = existing.find(Boolean)
 if (!executablePath) {
   throw new Error('Chrome was not found. Set CHROME_PATH to a current Chrome/Chromium executable.')
 }
-await mkdir('out/test/screenshots', {recursive: true})
+await Bun.$`mkdir -p out/test/screenshots`
 const redPng = await Bun.file('test/fixtures/red.png').bytes()
 const development = Bun.argv.includes('--development')
-// The app is static: the production suite previews the build in dist, the development suite runs the Vite dev server.
-const server = development ? await createServer({server: {port: 0}}) : await preview({preview: {port: 0}})
+const server = development ? await createServer({server: {port: 0}}) : await previewBuild({preview: {port: 0}})
 if ('listen' in server) {
   await server.listen()
 }
-const appOrigin = new URL(server.resolvedUrls!.local[0]).origin
+const {origin: appOrigin} = new URL(server.resolvedUrls!.local[0])
 /** the browser-session key every page starts with, so generations reach the mocked OpenRouter */
 const testKey = 'sk-or-v1-browser-test'
 const browser = await puppeteer.launch({
@@ -359,7 +357,7 @@ try {
     await page.evaluate(view => globalThis.artboarding!.editorStore.set({view}), before.view)
     await settle()
   })
-  await check('PNG imports, SVG reference conversion and actual JXL worker decoding', async () => {
+  await check('PNG imports, SVG reference conversion and native JPEG XL decoding', async () => {
     await pickViaMenu('Import images to canvas…', 'test/fixtures/blue.png')
     await page.waitForFunction(() => globalThis.artboarding?.projectStore.state.layers.length === 1)
     await pickViaMenu('Add images to collection…', 'test/fixtures/red.png', 'test/fixtures/logo.svg')
@@ -508,10 +506,9 @@ try {
   await check('Dragging a tile over the prompt marks the exact drop point, where the reference lands mid-sentence', async () => {
     // Monaco renders a prompt set by the previous check only on its next frame; measuring before would hit the old line.
     await page.waitForFunction(() => {
-      const prompt = globalThis.artboarding!.editorStore.state.prompt
-      return document.querySelector('.monaco-editor .view-lines')?.textContent.replaceAll('\u{A0}', ' ').startsWith(prompt.slice(0, 24))
+      const editorPrompt = globalThis.artboarding!.editorStore.state.prompt
+      return document.querySelector('.monaco-editor .view-lines')?.textContent.replaceAll('\u{A0}', ' ').startsWith(editorPrompt.slice(0, 24))
     })
-    // Between “cup” and “ of”, measured on the rendered text itself.
     const point = await page.evaluate(() => {
       const walker = document.createTreeWalker(document.querySelector('.monaco-editor .view-lines')!, NodeFilter.SHOW_TEXT)
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -682,17 +679,16 @@ try {
     assert.ok(before.width > 0 && before.height > 0 && before.sum > 0, 'The frame view shows the artwork inside the frame')
     // Moving the frame half its width changes the view without any further interaction.
     await page.evaluate(() => {
-      const {frame} = globalThis.artboarding!.editorStore.state
+      const {frame: currentFrame} = globalThis.artboarding!.editorStore.state
       globalThis.artboarding!.editorStore.set({frame: {
-        ...frame,
-        x: frame.x + frame.width / 2,
+        ...currentFrame,
+        x: currentFrame.x + currentFrame.width / 2,
       }})
     })
     await settle()
     await settle()
     const moved = await sample()
     assert.notEqual(moved.sum, before.sum, 'The frame view must update while the frame moves')
-    // Hiding a layer updates it as well.
     const firstLayer = await page.evaluate(() => globalThis.artboarding!.projectStore.state.layers[0].id)
     await page.evaluate(id => globalThis.artboarding!.actions.updateLayer(id, {visible: false}), firstLayer)
     await settle()
@@ -869,14 +865,14 @@ try {
       rect: setup.rect,
       rotation: setup.rotation,
     }, 'Arrow keys must not nudge the base layer')
-    await page.evaluate(setup => {
+    await page.evaluate(original => {
       const h = globalThis.artboarding!
-      for (let i = 0; i < setup.hidden; i++) {
+      for (let i = 0; i < original.hidden; i++) {
         h.actions.undo()
       }
       h.editorStore.set({
         tool: 'frame',
-        frameEnabled: setup.frameEnabled,
+        frameEnabled: original.frameEnabled,
       })
       h.actions.selectLayer(null)
     }, setup)
@@ -938,8 +934,8 @@ try {
       x: number
       y: number
     }, expected: string) => {
-      await page.evaluate(frame => globalThis.artboarding!.editorStore.set({frame}), frame)
-      await page.waitForFunction(expected => document.querySelector('[data-testid="generate"]')?.textContent.trim() === expected, {timeout: 3000}, expected).catch(async () => assert.fail(`Expected “${expected}”, got “${await generateLabel()}”`))
+      await page.evaluate(nextFrame => globalThis.artboarding!.editorStore.set({frame: nextFrame}), frame)
+      await page.waitForFunction(labelText => document.querySelector('[data-testid="generate"]')?.textContent.trim() === labelText, {timeout: 3000}, expected).catch(async () => assert.fail(`Expected “${expected}”, got “${await generateLabel()}”`))
     }
     const all = await page.evaluate(() => globalThis.artboarding!.editorStore.state.frame)
     // The button reserves the width of its longest label, so the frame toggle next to it never moves.
@@ -969,7 +965,6 @@ try {
     await label(all, 'Transform')
     positions.push(await toggleLeft())
     assert.ok(Math.max(...positions) - Math.min(...positions) < 0.5, `The frame toggle moved: ${positions.join(', ')}`)
-    // The frame carries no text label.
     assert.equal(await page.$eval('[data-testid="frame"]', node => node.textContent), '')
     // Frame off: generations span all artwork, padded to the closest ratio.
     await page.evaluate(() => globalThis.artboarding!.editorStore.set({frame: {
@@ -984,8 +979,9 @@ try {
     await page.hover('[data-testid="generate"]')
     await page.waitForSelector('[data-testid="content-region"]')
     const count = requests.length
+    const layerCount = await page.evaluate(() => globalThis.artboarding!.projectStore.state.layers.length)
     await page.click('[data-testid="generate"]')
-    await page.waitForFunction(count => globalThis.artboarding!.editorStore.state.jobs.length === 0 && globalThis.artboarding!.projectStore.state.layers.length > count, {}, await page.evaluate(() => globalThis.artboarding!.projectStore.state.layers.length))
+    await page.waitForFunction(previous => globalThis.artboarding!.editorStore.state.jobs.length === 0 && globalThis.artboarding!.projectStore.state.layers.length > previous, {}, layerCount)
     assert.equal(requests.length, count + 1)
     const spanned = await page.evaluate(() => {
       const h = globalThis.artboarding!
@@ -1004,8 +1000,8 @@ try {
       }
     })
     assert.equal(spanned.covers, true)
-    const [w, h] = spanned.ratio.split(':').map(Number)
-    assert.ok(Math.abs(spanned.aspect - w / h) < 1e-6)
+    const [width, height] = spanned.ratio.split(':').map(Number)
+    assert.ok(Math.abs(spanned.aspect - width / height) < 1e-6)
     assert.equal(requests.at(-1)!.aspect_ratio, spanned.ratio)
     await page.mouse.move(5, 5)
     await page.click('[data-testid="frame-toggle"]')
@@ -1288,7 +1284,6 @@ try {
     assert.ok(Math.abs(unrolled.height - wideBounds.height) < 1 && unrolled.width > wideBounds.width)
     await page.mouse.move(5, 5)
     await page.waitForFunction(selector => !document.querySelector(`${selector} [data-testid="unrolled"]:popover-open`), {}, wideTile)
-    // Delete lives in the context menu.
     await page.click(`${wideTile} button`, {button: 'right'})
     await page.waitForSelector('[role="menu"][aria-label="Collection context menu"]')
     await button('Delete')
@@ -1770,6 +1765,8 @@ try {
       const doc = h.projectStore.state
       const ingredient = doc.ingredients[0]
       const asset = h.assets.require(ingredient.assetId)
+      // This callback runs in Chromium, so its helpers must be serialized with it.
+      // eslint-disable-next-line unicorn/consistent-function-scoping
       const read = (bitmap: ImageBitmap) => {
         const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
         const ctx = canvas.getContext('2d')!
@@ -1959,11 +1956,11 @@ try {
       await page.evaluate(() => globalThis.artboarding!.actions.fitViewToFrame())
       await settle()
       const layout = await page.evaluate(() => {
-        const button = document.querySelector('[data-testid="generate"]')!.getBoundingClientRect()
+        const generateButton = document.querySelector('[data-testid="generate"]')!.getBoundingClientRect()
         const canvas = document.querySelector('[data-viewport]')!.getBoundingClientRect()
         return {
-          buttonBottom: button.bottom,
-          buttonRight: button.right,
+          buttonBottom: generateButton.bottom,
+          buttonRight: generateButton.right,
           canvasHeight: canvas.height,
           scrollWidth: document.body.scrollWidth,
           width: innerWidth,
@@ -1986,13 +1983,13 @@ try {
   })
   await check('A project with more images than React allows nested updates restores and reopens', async () => {
     const count = 64
-    await page.evaluate(async count => {
+    await page.evaluate(async imageCount => {
       const h = globalThis.artboarding!
       await h.newProject()
-      const files = await Promise.all(Array.from({length: count}, async (_, index) => {
+      const files = await Promise.all(Array.from({length: imageCount}, async (_, index) => {
         const canvas = new OffscreenCanvas(24, 16)
         const context = canvas.getContext('2d')!
-        context.fillStyle = `hsl(${index * 360 / count} 80% 50%)`
+        context.fillStyle = `hsl(${index * 360 / imageCount} 80% 50%)`
         context.fillRect(0, 0, 24, 16)
         return new File([await canvas.convertToBlob({type: 'image/png'})], `image ${index}.png`, {type: 'image/png'})
       }))
@@ -2035,10 +2032,15 @@ try {
     await Bun.sleep(200)
     await ready(page)
     await settle()
+    const savedBefore = await page.evaluate(() => globalThis.artboarding!.persistenceStore.state.lastSavedAt)
     await button('New')
     await page.waitForSelector('dialog[open]')
     await button('Start new project')
-    await page.waitForFunction(() => globalThis.artboarding?.projectStore.state.layers.length === 0)
+    // The empty project has to be stored before the reload, or the reload may cut its write short.
+    await page.waitForFunction(previous => {
+      const h = globalThis.artboarding!
+      return h.projectStore.state.layers.length === 0 && !h.persistenceStore.state.saving && h.persistenceStore.state.lastSavedAt > previous
+    }, {}, savedBefore)
     await page.reload({waitUntil: 'networkidle0'})
     await ready(page)
     const result = await page.evaluate(() => ({

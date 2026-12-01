@@ -32,8 +32,6 @@ export const getLayer = (id: string | null) => (id ? projectStore.state.layers.f
 /** Only imported layers above the base can be moved, resized and rotated. Generated layers are pinned to the frame they were generated in, and the base layer anchors the canvas. */
 export const isLayerTransformable = (layer: Layer, layers: ReadonlyArray<Layer> = projectStore.state.layers) => layer.kind === 'import' && !isBackgroundLayer(layers, layer)
 
-// frame
-
 export const setFrame = (frame: Rect) => {
   editorStore.set({frame})
 }
@@ -84,15 +82,13 @@ export const fitViewToContent = () => {
   fitViewToRect(bounds ?? editorStore.state.frame)
 }
 
-// model settings
-
 export const setModel = (modelId: string) => {
   const model = getModel(modelId)
   editorStore.set(state => ({
     ...state,
     modelId: model.id,
     resolution: model.normalizeResolution(state.resolution),
-    quality: model.normalizeQuality(state.quality) ?? '',
+    quality: model.normalizeQuality(state.quality),
   }))
   const {ratio} = editorStore.state
   if (!model.supportsRatio(ratio)) {
@@ -115,8 +111,6 @@ export const setShots = (shots: number) => {
 export const setPrompt = (prompt: string) => {
   editorStore.set({prompt})
 }
-
-// layers
 
 export const selectLayer = (id: string | null) => {
   if (editorStore.state.selectedLayerId !== id) {
@@ -181,7 +175,6 @@ export const updateLayer = (id: string, patch: LayerPatch, options: CommitOption
     if (!next.adjustments) {
       delete next.adjustments
     }
-    // Fully opaque layers are stored without an opacity.
     if (next.opacity === undefined || next.opacity >= 1) {
       delete next.opacity
     }
@@ -266,13 +259,13 @@ export const importLayers = async (files: ReadonlyArray<File>, worldPoint?: Poin
       const {blob, decoded} = await normalizeImportedImage(file)
       if (epoch !== workspaceEpoch) {
         decoded.bitmap.close()
-        return []
+        return
       }
       const asset = await assets.add(blob, decoded)
       const name = stripExtension(file.name || 'Pasted image')
       const ingredient = await createIngredient(asset, name, 'import')
       if (epoch !== workspaceEpoch) {
-        return []
+        return
       }
       const isFirst = projectStore.state.layers.length === 0
       const rect = getPlacementRect(asset, isFirst ? undefined : worldPoint, isFirst ? 0 : offset)
@@ -300,8 +293,6 @@ export const importLayers = async (files: ReadonlyArray<File>, worldPoint?: Poin
   }
 }
 
-// ingredients
-
 /** numbers handed out to entries that are still being prepared, so concurrent imports never share one */
 let ingredientSequence = 1
 const getNextIngredientIndex = () => {
@@ -323,7 +314,6 @@ export async function createIngredient(asset: Asset, name: string, kind: Ingredi
   }
 }
 
-/** Adds the entry unless the collection already holds its image. */
 export function withIngredient(document: ProjectDocument, ingredient?: Ingredient): ProjectDocument {
   if (!ingredient || document.ingredients.some(item => item.assetId === ingredient.assetId || item.index === ingredient.index)) {
     return document
@@ -371,8 +361,6 @@ export const removeIngredient = (id: string) => {
   }))
 }
 
-// history and project
-
 export const undo = () => projectStore.undo()
 
 export const redo = () => projectStore.redo()
@@ -403,4 +391,3 @@ export const resetProject = () => {
   }))
   fitViewToFrame()
 }
-

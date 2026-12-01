@@ -4,12 +4,12 @@ import type {PersistedEditorState} from './persistence.ts'
 import type {GenerationEvidence, GenerationRevision, Ingredient, IngredientEvidence, Layer, LayerAlignment, ProjectDocument} from './state.ts'
 
 import {adjustmentKeys, normalizeAdjustments} from './adjustments/index.ts'
+import {isRecord} from './isRecord.ts'
 import {defaultModel, findModel} from './models/index.ts'
 import {isFlip, isRotation} from './orientation.ts'
 import {closestRatio, isRatioString, parseRatio} from './ratio.ts'
-import {normalizeShots} from './shots.ts'
+import {shotCounts} from './shots.ts'
 
-export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const fail = (): never => {
   throw new Error('Invalid or unsupported artboard.ing project. The existing workspace was not replaced.')
 }
@@ -225,11 +225,9 @@ export function parseEditor(value: unknown): PersistedEditorState {
     modelId: model.id,
     prompt: value.prompt,
     ratio,
-    // Autosaves of models without resolutions or qualities could lack these fields, because undefined vanished from them.
-    resolution: model.normalizeResolution(emptyText(value.resolution ?? '')),
-    quality: model.normalizeQuality(emptyText(value.quality ?? '')) ?? '',
-    // Autosaves from before the shots dropdown lack it.
-    shots: normalizeShots(value.shots ?? 1),
+    resolution: model.normalizeResolution(emptyText(value.resolution)),
+    quality: model.normalizeQuality(emptyText(value.quality)),
+    shots: typeof value.shots === 'number' && shotCounts.includes(value.shots) ? value.shots : fail(),
     exportMode: ['canvas', 'custom', 'detail'].includes(String(value.exportMode)) ? value.exportMode as PersistedEditorState['exportMode'] : fail(),
     exportScale: number(value.exportScale, 0.01, 64),
     demoMode: bool(value.demoMode),

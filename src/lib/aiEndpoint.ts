@@ -22,10 +22,8 @@ const errorBodyMaxCharacters = 300
 
 /** Accepts “http://127.0.0.1:8317/v1” as well as “http://127.0.0.1:8317”, which gets “/v1” appended. */
 export const normalizeAiEndpoint = (endpoint: string) => {
-  let url: URL
-  try {
-    url = new URL(endpoint.trim())
-  } catch {
+  const url = URL.parse(endpoint.trim())
+  if (!url) {
     throw new Error(`ai_endpoint “${endpoint}” is not a valid URL.`)
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {

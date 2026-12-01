@@ -186,7 +186,7 @@ describe('distance transform', () => {
     const height = 23
     let seed = 7
     const random = () => (seed = Math.imul(seed, 1_664_525) + 1_013_904_223 >>> 0) / 4_294_967_296
-    const seeds = new Uint8Array(width * height).map(() => (random() < 0.03 ? 1 : 0))
+    const seeds = Uint8Array.from({length: width * height}, () => (random() < 0.03 ? 1 : 0))
     const result = distanceTransform(seeds, width, height)
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {

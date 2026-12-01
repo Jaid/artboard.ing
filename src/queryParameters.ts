@@ -106,15 +106,14 @@ const queryParameters = readPermalink(typeof location === 'undefined' ? '' : loc
   },
 }})
 
-/** keys that were explicitly present in the URL and therefore win over persisted settings */
-export const explicitQueryKeys = new Set(typeof location === 'undefined' ? [] : new URLSearchParams(location.search).keys())
+/** Explicit URL settings win over persisted settings. */
+export const searchParams = new URLSearchParams(typeof location === 'undefined' ? '' : location.search)
 
 /**
  * model IDs from every model_id parameter, in URL order, like “?model_id=grok-imagine-image-2.0&model_id=gpt-image-2.5-sunburst”
  *
  * Each one is added to the model picker; the first is selected unless a saved selection is one of them. Meant for models that ai_endpoint serves but the catalog lacks.
  */
-const modelIdParameters = typeof location === 'undefined' ? [] : new URLSearchParams(location.search).getAll('model_id')
-export const customModelIds: ReadonlyArray<string> = [...new Set(modelIdParameters.map(id => id.trim()).filter(Boolean))]
+export const customModelIds: ReadonlyArray<string> = [...new Set(searchParams.getAll('model_id').map(id => id.trim()).filter(Boolean))]
 
 export default queryParameters

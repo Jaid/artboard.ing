@@ -6,11 +6,8 @@ export type DecodedImage = Size & {
 
 export type ExportFormat = 'jpeg' | 'png' | 'webp'
 
-/** formats every supported upstream endpoint accepts as input reference */
-export const upstreamMediaTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
-
-/** formats that browsers display natively and that are kept unchanged when imported as layers */
-const retainedMediaTypes = upstreamMediaTypes
+/** Import these formats unchanged so their original bytes can also be used as input references. */
+const upstreamMediaTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const extensionMediaTypes: Record<string, string> = {
   avif: 'image/avif',
   bmp: 'image/bmp',
@@ -65,7 +62,7 @@ export const getContext = (canvas: OffscreenCanvas) => {
 }
 
 const fallbackVectorSize = 1024
-const decodeWithElement = async (blob: Blob): Promise<DecodedImage> => {
+const rasterizeSvg = async (blob: Blob) => {
   const url = URL.createObjectURL(blob)
   try {
     const image = new Image
@@ -80,22 +77,17 @@ const decodeWithElement = async (blob: Blob): Promise<DecodedImage> => {
     }
     const longSide = Math.max(width, height)
     // Vector graphics often declare tiny intrinsic sizes, so they get rasterized at a useful resolution.
-    if (blob.type === 'image/svg+xml' && longSide < fallbackVectorSize) {
+    if (longSide < fallbackVectorSize) {
       const scale = fallbackVectorSize / longSide
       width = Math.round(width * scale)
       height = Math.round(height * scale)
     }
-    const bitmap = await createImageBitmap(image, {
+    validateDimensions(width, height)
+    return await createImageBitmap(image, {
       resizeWidth: width,
       resizeHeight: height,
       resizeQuality: 'high',
     })
-    validateDimensions(bitmap.width, bitmap.height)
-    return {
-      bitmap,
-      width: bitmap.width,
-      height: bitmap.height,
-    }
   } finally {
     URL.revokeObjectURL(url)
   }
@@ -105,38 +97,17 @@ export const decodeImage = async (blob: Blob): Promise<DecodedImage> => {
   if (blob.size > 40_000_000) {
     throw new Error('Choose a source image smaller than 40 mb.')
   }
-  if (blob.type === 'image/jxl') {
-    const image = await decodeJxl(await blob.arrayBuffer())
-    validateDimensions(image.width, image.height)
-    const canvas = createCanvas(image.width, image.height)
-    getContext(canvas).putImageData(new ImageData(new Uint8ClampedArray(image.data.buffer, image.data.byteOffset, image.data.byteLength), image.width, image.height), 0, 0)
-    const bitmap = await createImageBitmap(canvas)
-    return {
-      bitmap,
-      width: bitmap.width,
-      height: bitmap.height,
-    }
-  }
-  if (blob.type !== 'image/svg+xml') {
-    try {
-      const bitmap = await createImageBitmap(blob)
-      try {
-        validateDimensions(bitmap.width, bitmap.height)
-      } catch (error) {
-        bitmap.close()
-        throw error
-      }
-      return {
-        bitmap,
-        width: bitmap.width,
-        height: bitmap.height,
-      }
-    } catch {}
-  }
+  const bitmap = await (blob.type === 'image/svg+xml' ? rasterizeSvg(blob) : createImageBitmap(blob))
   try {
-    return await decodeWithElement(blob)
-  } catch {
-    throw new Error(`This browser cannot decode ${blob.type || 'this file type'}`)
+    validateDimensions(bitmap.width, bitmap.height)
+  } catch (error) {
+    bitmap.close()
+    throw error
+  }
+  return {
+    bitmap,
+    width: bitmap.width,
+    height: bitmap.height,
   }
 }
 
@@ -176,7 +147,7 @@ export const normalizeImportedImage = async (file: Blob & {name?: string}) => {
   const mediaType = getMediaType(file)
   const typed = file.type === mediaType ? file : new Blob([file], {type: mediaType})
   const decoded = await decodeImage(typed)
-  if (retainedMediaTypes.has(mediaType)) {
+  if (upstreamMediaTypes.has(mediaType)) {
     return {
       blob: typed,
       decoded,
@@ -207,20 +178,22 @@ const maxUpstreamBytes = 4_000_000
  * Prepares an image for an upstream image endpoint.
  * Formats the endpoints do not accept (SVG, JXL, AVIF, …) and oversized images are converted to WebP on the fly.
  */
-export const prepareUpstreamImage = async (blob: Blob, decoded?: DecodedImage): Promise<{
+export const prepareUpstreamImage = async ({blob, bitmap, width, height}: DecodedImage & {blob: Blob}): Promise<{
   blob: Blob
   dataUrl: string
 }> => {
-  const image = decoded ?? await decodeImage(blob)
   const isAccepted = upstreamMediaTypes.has(blob.type)
-  const isSmallEnough = Math.max(image.width, image.height) <= maxUpstreamSide && blob.size <= maxUpstreamBytes
+  const isSmallEnough = Math.max(width, height) <= maxUpstreamSide && blob.size <= maxUpstreamBytes
   if (isAccepted && isSmallEnough) {
     return {
       blob,
       dataUrl: await blobToDataUrl(blob),
     }
   }
-  const converted = await encodeCanvas(drawScaled(image.bitmap, fitWithin(image, maxUpstreamSide)), 'webp', 0.94)
+  const converted = await encodeCanvas(drawScaled(bitmap, fitWithin({
+    width,
+    height,
+  }, maxUpstreamSide)), 'webp', 0.94)
   return {
     blob: converted,
     dataUrl: await blobToDataUrl(converted),
@@ -233,32 +206,4 @@ export const createThumbnailDataUrl = async (bitmap: ImageBitmap, maxSide = 192)
     height: bitmap.height,
   }, maxSide))
   return blobToDataUrl(await encodeCanvas(canvas, 'webp', 0.85))
-}
-
-/** decodes JPEG XL in a worker, since browsers cannot decode it natively */
-async function decodeJxl(buffer: ArrayBuffer): Promise<ImageData> {
-  const worker = new Worker(new URL('codecs/jxl.worker.ts', import.meta.url), {type: 'module'})
-  try {
-    return await new Promise<ImageData>((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('JPEG XL decoding timed out.')), 30_000)
-      worker.addEventListener('message', (event: MessageEvent<{
-        error?: string
-        image?: ImageData
-      }>) => {
-        clearTimeout(timeout)
-        if (event.data.image) {
-          resolve(event.data.image)
-        } else {
-          reject(new Error(event.data.error ?? 'JPEG XL decoding failed.'))
-        }
-      })
-      worker.addEventListener('error', () => {
-        clearTimeout(timeout)
-        reject(new Error('The JPEG XL decoder could not start.'))
-      })
-      worker.postMessage(buffer, [buffer])
-    })
-  } finally {
-    worker.terminate()
-  }
 }

@@ -51,8 +51,10 @@ describe('project validation', () => {
     })).toThrow()
   })
   test('collection entries need a known kind', () => {
-    const {kind, ...withoutKind} = createIngredient(1)
-    expect(parseProjectDocument(createDocument({ingredients: [createIngredient(1, {kind})]})).ingredients).toHaveLength(1)
+    const withoutKind = {
+      ...createIngredient(1),
+      kind: undefined,
+    }
     expect(() => parseProjectDocument({
       layers: [],
       ingredients: [withoutKind],
@@ -122,27 +124,16 @@ describe('project validation', () => {
     for (const key of Object.keys(editor)) {
       const incomplete: Record<string, unknown> = {...editor}
       delete incomplete[key]
-      if (key === 'resolution' || key === 'quality' || key === 'shots') {
-        expect(() => parseEditor(incomplete)).not.toThrow()
-      } else {
-        expect(() => parseEditor(incomplete)).toThrow()
-      }
+      expect(() => parseEditor(incomplete)).toThrow()
     }
   })
-  test('autosaves from before the shots dropdown ask for one shot, and stored shots stay within 1–8', () => {
-    const {shots: _, ...editor} = getPersistedEditorState()
-    expect(parseEditor(editor).shots).toBe(1)
-    expect(parseEditor({
-      ...editor,
-      shots: 5,
-    }).shots).toBe(5)
-    expect(parseEditor({
-      ...editor,
-      shots: 40,
-    }).shots).toBe(8)
-    expect(parseEditor({
-      ...editor,
-      shots: 'many',
-    }).shots).toBe(1)
+  test('persisted shot counts must be whole numbers within the supported range', () => {
+    const editor = getPersistedEditorState()
+    for (const shots of [0, 9, 1.5, '2']) {
+      expect(() => parseEditor({
+        ...editor,
+        shots,
+      })).toThrow()
+    }
   })
 })

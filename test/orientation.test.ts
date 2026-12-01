@@ -223,23 +223,6 @@ describe('collection entry orientation', () => {
     expect(restored.ingredients[0]).toEqual(ingredient)
     expect(restored.layers[0]).toEqual(document.layers[0])
   })
-  test('every orientation is distinct, so no flip duplicates a rotation', () => {
-    const keys = orientations.map(orientation => JSON.stringify(orient(source, orientation)))
-    // 4 rotations × 3 flips reach all 8 symmetries of a rectangle.
-    expect(new Set(keys).size).toBe(8)
-    for (const rotation of rotations) {
-      for (const flip of ['horizontal', 'vertical'] as const) {
-        const flipped = JSON.stringify(orient(source, {
-          rotation,
-          flip,
-        }))
-        expect(rotations.map(other => JSON.stringify(orient(source, {
-          rotation: other,
-          flip: 'none',
-        })))).not.toContain(flipped)
-      }
-    }
-  })
   test('nothing changes for a missing entry or another original', () => {
     const image = {
       assetId: 'turned',

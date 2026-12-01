@@ -222,7 +222,7 @@ export const createInitialEditorState = (): EditorState => ({
   modelId: initialModel.id,
   notices: [],
   prompt: queryParameters.prompt,
-  quality: initialModel.normalizeQuality(queryParameters.quality) ?? '',
+  quality: initialModel.normalizeQuality(queryParameters.quality),
   ratio: initialRatio,
   resolution: initialModel.normalizeResolution(queryParameters.resolution),
   selectedLayerId: null,
@@ -254,4 +254,3 @@ export const defaultImportedMask: MaskSettings = {
 export const projectStore = new HistoryStore<ProjectDocument>(createEmptyDocument())
 
 export const editorStore = new Store<EditorState>(createInitialEditorState())
-

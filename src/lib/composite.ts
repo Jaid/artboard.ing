@@ -176,13 +176,13 @@ function getSeamAwareMask(layers: ReadonlyArray<Layer>, index: number, resolutio
     coverageAware: false,
   })
   // grid pixel → layer-local → world → coverage pixel
-  const gridToCoverage = (new DOMMatrix)
-    .scale(coverage.width / bounds.width, coverage.height / bounds.height)
-    .translate(-bounds.x, -bounds.y)
-    .translate(layer.rect.x + layer.rect.width / 2, layer.rect.y + layer.rect.height / 2)
-    .rotate(layer.rotation ?? 0)
-    .translate(-layer.rect.width / 2, -layer.rect.height / 2)
-    .scale(layer.rect.width / field.width, layer.rect.height / field.height)
+  const gridToCoverage = new DOMMatrix
+  gridToCoverage.scaleSelf(coverage.width / bounds.width, coverage.height / bounds.height)
+    .translateSelf(-bounds.x, -bounds.y)
+    .translateSelf(layer.rect.x + layer.rect.width / 2, layer.rect.y + layer.rect.height / 2)
+    .rotateSelf(layer.rotation ?? 0)
+    .translateSelf(-layer.rect.width / 2, -layer.rect.height / 2)
+    .scaleSelf(layer.rect.width / field.width, layer.rect.height / field.height)
   const sampled = createCanvas(field.width, field.height)
   const sample = getContext(sampled)
   sample.setTransform(gridToCoverage.inverse())

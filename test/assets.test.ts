@@ -4,8 +4,8 @@ import {describe, expect, jest, test} from 'bun:test'
 
 import {AssetRegistry} from '#src/lib/assets.ts'
 
-const createDecoded = (): DecodedImage => ({
-  bitmap: {close: jest.fn()} as unknown as ImageBitmap,
+const createDecoded = (close = jest.fn()): DecodedImage => ({
+  bitmap: {close} as unknown as ImageBitmap,
   width: 4,
   height: 3,
 })
@@ -68,7 +68,8 @@ describe('asset registry', () => {
     const registry = new AssetRegistry
     const listener = jest.fn()
     registry.subscribe(listener)
-    const decoded = createDecoded()
+    const close = jest.fn()
+    const decoded = createDecoded(close)
     const oversized = new Blob([new Uint8Array(40_000_001)], {type: 'image/png'})
     await expect(registry.addAll([{
       blob: createBlob(),
@@ -81,6 +82,6 @@ describe('asset registry', () => {
     expect(registry.has('fine')).toBe(false)
     expect(listener).not.toHaveBeenCalled()
     // A bitmap handed in stays the caller’s to close.
-    expect(decoded.bitmap.close).not.toHaveBeenCalled()
+    expect(close).not.toHaveBeenCalled()
   })
 })

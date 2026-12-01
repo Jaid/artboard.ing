@@ -28,13 +28,12 @@ export abstract class ImageModel {
     if (this.qualities.includes('auto')) {
       return 'auto'
     }
-    return this.qualities.includes('medium') ? 'medium' : this.qualities.at(-1)
+    return this.qualities.includes('medium') ? 'medium' : this.qualities.at(-1) ?? ''
   }
   get defaultResolution() {
     if (this.resolutions.includes('1K')) {
       return '1K'
     }
-    // Empty, never undefined, for models without resolutions: undefined would vanish from the autosave and fail its recovery.
     return this.resolutions.at(0) ?? ''
   }
   /** the model slug without its vendor prefix */

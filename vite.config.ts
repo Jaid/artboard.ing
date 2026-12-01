@@ -5,8 +5,8 @@ import title from 'vite-plugin-title'
 
 export default defineConfig({
   plugins: [title(), react(), mediaMixins()],
-  // ai and minimatch are only imported lazily by the ai_endpoint code; prebundling them avoids a full reload in the middle of the first request.
-  optimizeDeps: {include: ['monacozen', '@jsquash/jxl/decode.js', 'ai', 'minimatch']},
+  // Prebundling lazy imports prevents a full reload during the first generation.
+  optimizeDeps: {include: ['monacozen', 'ai', 'minimatch']},
   worker: {format: 'es'},
   server: {
     host: '127.0.0.1',
@@ -14,7 +14,7 @@ export default defineConfig({
   },
   preview: {host: '127.0.0.1'},
   build: {
-    target: 'chrome154',
+    target: 'chrome158',
     minify: 'oxc',
     reportCompressedSize: false,
     chunkSizeWarningLimit: 5000,

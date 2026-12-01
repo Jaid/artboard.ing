@@ -182,12 +182,7 @@ export const modelTraits: ReadonlyArray<ModelTraits> = [
 
 const traitsCache = new Map<string, ModelTraits | undefined>
 /** the merged traits of every entry matching the model ID, with the pattern of the most specific one */
-export const findModelTraits = (modelId: string) => {
-  if (traitsCache.has(modelId)) {
-    return traitsCache.get(modelId)
-  }
-  const matching = modelTraits.filter(entry => minimatch(modelId, entry.pattern))
-  const traits = matching.length ? Object.assign({}, ...matching.toReversed()) as ModelTraits : undefined
-  traitsCache.set(modelId, traits)
-  return traits
-}
+export const findModelTraits = (modelId: string) => traitsCache.getOrInsertComputed(modelId, id => {
+  const matching = modelTraits.filter(entry => minimatch(id, entry.pattern))
+  return matching.length ? Object.assign({}, ...matching.toReversed()) as ModelTraits : undefined
+})

@@ -395,7 +395,6 @@ export default function Viewport() {
       updateLayer(layer.id, {rotation: angle}, options)
       return
     }
-    // mask-move
     const local = worldToLayer(layer, world)
     const start = worldToLayer(layer, active.world)
     updateLayer(layer.id, {

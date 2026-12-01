@@ -31,8 +31,8 @@ const openDatabase = () => {
       db.createObjectStore('assets', {keyPath: 'id'})
       db.createObjectStore('state')
     },
-    blocking() {
-      void pending?.then(db => db.close())
+    blocking(_current, _blocked, event) {
+      (event.target as IDBDatabase).close()
       pending = undefined
     },
     terminated() {

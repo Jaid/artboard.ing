@@ -151,6 +151,10 @@ function GenerationModel({modelId}: {modelId?: string}) {
   const model = describeModel(modelId)
   return <><ModelIcon icon={model.icon} size={10} /><span className={css.modelTitle} title={`Generated with ${model.title}`}>{model.title}</span></>
 }
+const captureDate = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'short',
+  timeStyle: 'medium',
+})
 function LayerRow({layer, background, selected}: {
   background: boolean
   layer: Layer
@@ -260,7 +264,7 @@ function LayerRow({layer, background, selected}: {
       {layer.kind === 'generated' && <p className={css.note}>Placement is locked to the captured generation frame. {asset ? `${asset.width} × ${asset.height} source pixels.` : ''}</p>}
       {!editingMask && <OpacitySlider layer={layer} />}
       {!editingMask && <Adjustments layer={layer} />}
-      {layer.evidence && <details className={css.provenance}><summary>Request capture</summary><p>{new Date(layer.evidence.capturedAt).toLocaleString()}<br />{layer.evidence.modelId}<br />{layer.evidence.ratio} · {layer.evidence.resolution || layer.evidence.quality || 'default'}<br />{layer.evidence.referenceAssetIds.length} reference image(s){layer.evidence.canvasAssetId ? ' + captured canvas' : ''}</p><pre>{layer.evidence.prompt}</pre><p>The exact input and raw output images are retained in the editable project.</p></details>}
+      {layer.evidence && <details className={css.provenance}><summary>Request capture</summary><p>{captureDate.format(layer.evidence.capturedAt)}<br />{layer.evidence.modelId}<br />{layer.evidence.ratio} · {layer.evidence.resolution || layer.evidence.quality || 'default'}<br />{layer.evidence.referenceAssetIds.length} reference image(s){layer.evidence.canvasAssetId ? ' + captured canvas' : ''}</p><pre>{layer.evidence.prompt}</pre><p>The exact input and raw output images are retained in the editable project.</p></details>}
     </div>}
   </li>
 }

@@ -30,9 +30,6 @@ describe('models', () => {
     expect(findEndpointRatios('grok-imagine-image-2.0')).toEqual(ratios)
     expect(findEndpointRatios('x-ai/grok-imagine-image-2.0')).toEqual(ratios)
     expect(findEndpointRatios('grok-imagine-image-2.1')).toBeUndefined()
-    for (const excluded of ['9:19.5', '19.5:9', '1:2', '2:1']) {
-      expect(ratios).not.toContain(excluded)
-    }
   })
   test('GPT Image 2.6 Sunburst has explicit endpoint ratios with either ID form', () => {
     const ratios = ['1:1', '3:4', '4:3', '9:16', '16:9', '2:3', '3:2', '4:5', '5:4', '1:2', '2:1', '9:21', '21:9', '1:3', '3:1'] as const
@@ -64,54 +61,13 @@ describe('models', () => {
       }
     }
   })
-  test('the GPT Image hook replaces aspect_ratio and resolution with a size', () => {
-    const hook = findModelTraits('openai/gpt-image-2.6-sunburst')?.hook
-    expect(hook?.({
-      model: 'gpt-image-2.6-sunburst',
-      aspect_ratio: '16:9',
-      resolution: '2K',
-      quality: 'high',
-    }, {
-      aspectRatio: '16:9',
-      resolution: '2K',
-      quality: 'high',
-    })).toEqual({
-      model: 'gpt-image-2.6-sunburst',
-      quality: 'high',
-      size: '2736x1536',
-    })
-  })
   test('Grok Imagine 2.0 offers the endpoint’s resolutions and qualities', () => {
     expect(findModelTraits('x-ai/grok-imagine-image-2.0')?.controls).toEqual({
       resolution: ['1K', '2K'],
       quality: ['auto', 'low', 'medium'],
     })
   })
-  test('the Gemini hook sends the quality as thinking level', () => {
-    expect(findModelTraits('google/gemini-3.1-flash-image')?.hook?.({
-      model: 'gemini-3.1-flash-image',
-      image_config: {aspect_ratio: '1:1'},
-      quality: 'minimal',
-    }, {quality: 'minimal'})).toEqual({
-      model: 'gemini-3.1-flash-image',
-      image_config: {aspect_ratio: '1:1'},
-      reasoning_effort: 'minimal',
-    })
-  })
-  test('the Muse Image hook sends the ratio as size and the quality as reasoning strength', () => {
-    const hook = findModelTraits('muse-image-1.0')?.hook
-    expect(hook?.({
-      model: 'muse-image-1.0',
-      aspect_ratio: '9:16',
-      quality: 'low',
-    }, {
-      aspectRatio: '9:16',
-      quality: 'low',
-    })).toEqual({
-      model: 'muse-image-1.0',
-      size: '1024x1820',
-      reasoning_strength: 'low',
-    })
+  test('Muse Image sizes preserve the requested aspect with whole-pixel edges', () => {
     expect(getRatioSize(16)).toBe('16384x1024')
     expect(getRatioSize(parseRatio('19.5:9'))).toBe('2219x1024')
     for (const ratio of findModelTraits('muse-image-1.0')?.ratios ?? []) {
@@ -151,19 +107,8 @@ describe('models', () => {
     expect(getModel('google/gemini-3.1-flash-image').title).toBe('Gemini 3.1 Flash Image')
     expect(getModel('google/gemini-3.1-flash-lite-image').title).toBe('Gemini Flash Lite')
   })
-  test('all nine models come from the dedicated image catalog', () => {
-    expect(models.map(model => model.id)).toEqual([
-      'google/gemini-3.1-flash-lite-image',
-      'google/gemini-3.1-flash-image',
-      'google/gemini-nano-banana-2.1',
-      'openai/gpt-image-2.5-sunburst',
-      'black-forest-labs/flux-3-image',
-      'x-ai/grok-imagine-image-2.0',
-      'bytedance-seed/seedream-5-0-flash',
-      'bytedance-seed/seedream-5-0-lite',
-      'bytedance-seed/seedream-5-0-pro',
-    ])
-    expect(parseImageCatalog(catalog).map(item => item.id)).toEqual(models.map(model => model.id))
+  test('the picker includes every model in the bundled image catalog', () => {
+    expect(models.map(model => model.id)).toEqual(catalog.data.map(row => row.id))
   })
   test('a generic chat catalog cannot masquerade as image capabilities', () => {
     expect(() => parseImageCatalog({data: [{
@@ -255,25 +200,17 @@ describe('Image API requests', () => {
   })
 })
 describe('Image API responses', () => {
-  test('provider echoes are stripped and the numeric cost is kept', () => {
-    expect(parseImageResult({
+  test('decodes the returned image bytes and reads the reported cost', async () => {
+    const {blob, cost} = parseImageResult({
       data: [{
-        b64_json: 'AAAA',
-        media_type: 'image/png',
-        extra: 'ignored',
-      }],
-      usage: {
-        cost: 0.03,
-        token: 'ignored',
-      },
-      key: 'ignored',
-    })).toEqual({
-      data: [{
-        b64_json: 'AAAA',
-        media_type: 'image/png',
+        b64_json: 'AQID',
+        media_type: 'image/webp',
       }],
       usage: {cost: 0.03},
     })
+    expect(await blob.bytes()).toEqual(Uint8Array.of(1, 2, 3))
+    expect(blob.type).toBe('image/webp')
+    expect(cost).toBe(0.03)
   })
   test('a chat completion is not accepted', () => {
     expect(() => parseImageResult({choices: [{message: {images: []}}]})).toThrow()

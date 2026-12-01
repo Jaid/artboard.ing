@@ -20,7 +20,7 @@ import {parseImageResult, readBoundedBody, validateImageRequest} from './imageAp
 import {getModel} from './models/index.ts'
 import {getErrorMessage, notify} from './notices.ts'
 import {getOpenRouterHostTitle, openRouterOrigin} from './openRouterAccess.ts'
-import {compilePrompt, findReferences} from './prompt.ts'
+import {compilePrompt} from './prompt.ts'
 import {closestRatio, parseRatio} from './ratio.ts'
 import {getRevisions, withAddedRevision} from './revisions.ts'
 import {defaultGeneratedMask, editorStore, projectStore} from './state.ts'
@@ -39,12 +39,6 @@ export type ShotOptions = {
   /** how many images to request; the shots dropdown decides when absent */
   shots?: number
 }
-export const renderFrameInput = (frame: Rect = editorStore.state.frame, maxSide?: number) => renderRegion({
-  background: emptyCanvasColor,
-  layers: projectStore.state.layers,
-  region: frame,
-  size: getUpstreamCanvasSize(frame, maxSide, maxSide === undefined ? undefined : Math.min(1024, maxSide)),
-})
 export function prepareGeneration(overrides: GenerationOverrides = {}) {
   const document = projectStore.state
   const model = getModel(editorStore.state.modelId)
@@ -59,9 +53,13 @@ export function prepareGeneration(overrides: GenerationOverrides = {}) {
     frame: {...region.frame},
     ratio: region.ratio,
   }
-  const mightHaveContent = frameHasContent(document.layers, editor.frame)
-  const sample = mightHaveContent || findReferences(editor.prompt).some(token => token.index === 0) ? renderFrameInput(editor.frame) : undefined
-  const hasCanvasContent = mightHaveContent && sample !== undefined && sample.emptyFraction < 1
+  const sample = frameHasContent(document.layers, editor.frame) ? renderRegion({
+    background: emptyCanvasColor,
+    layers: document.layers,
+    region: editor.frame,
+    size: getUpstreamCanvasSize(editor.frame),
+  }) : undefined
+  const hasCanvasContent = sample !== undefined && sample.emptyFraction < 1
   const compiled = compilePrompt({
     text: editor.prompt,
     hasCanvasContent,
@@ -229,7 +227,7 @@ export async function reroll(layerId: string, shots = editorStore.state.shots) {
     },
     ratio: closestRatio(layer.rect.width / layer.rect.height, model.aspectRatios),
     resolution: model.normalizeResolution(resolution),
-    quality: model.normalizeQuality(quality) ?? '',
+    quality: model.normalizeQuality(quality),
     prompt: evidence.prompt,
     compiledPrompt: evidence.compiledPrompt,
     canvas: evidence.canvasAssetId ? {assetId: evidence.canvasAssetId} : undefined,
@@ -275,14 +273,13 @@ export async function transformIngredient(ingredientId: string, presetId: string
     },
     ratio,
     resolution: model.normalizeResolution(resolution),
-    quality: model.normalizeQuality(quality) ?? '',
+    quality: model.normalizeQuality(quality),
     name: `${preset.title} · ${ingredient.name}`,
     prompt: preset.prompt,
     compiledPrompt: preset.prompt,
     referenceAssetIds: [ingredient.assetId],
   })
 }
-
 /** Sends the shots of a task, at most as many as may still run at once. Their input images are prepared only once. */
 async function runGeneration(task: GenerationTask, shots = 1) {
   const count = ensureDispatchable(task, shots)
@@ -308,7 +305,6 @@ async function runGeneration(task: GenerationTask, shots = 1) {
     const inputs = await prepareInputs(task, releases)
     await Promise.all(jobs.map((job, shot) => runShot(task, inputs, job, signals[shot], shot)))
   } catch (error) {
-    // Without input images, no shot can be sent.
     for (const [shot, job] of jobs.entries()) {
       failJob(task, job, signals[shot], error)
     }
@@ -338,7 +334,7 @@ async function prepareInputs(task: GenerationTask, releases: Array<() => void>):
     })
   }
   for (const source of ingredientAssets) {
-    const image = await prepareUpstreamImage(source.blob, source)
+    const image = await prepareUpstreamImage(source)
     const sent = image.blob === source.blob ? source : await assets.add(image.blob)
     releases.push(assets.pin([sent.id]))
     referenceAssetIds.push(sent.id)
@@ -426,9 +422,10 @@ async function runShot(task: GenerationTask, inputs: PreparedInputs, job: Job, s
         throw new Error(`Image API request failed (HTTP ${response.status}). Check your key, credit balance and selected model. ${nothingAdded}`)
       }
       const bytes = await readBoundedBody(response, 64_000_000, signal)
-      const result = parseImageResult(JSON.parse((new TextDecoder).decode(bytes)))
-      cost = result.usage.cost
-      blob = new Blob([Uint8Array.fromBase64(result.data[0].b64_json)], {type: result.data[0].media_type})
+      const decoder = new TextDecoder
+      const result = parseImageResult(JSON.parse(decoder.decode(bytes)))
+      cost = result.cost
+      blob = result.blob
     }
     signal.throwIfAborted()
     if (!current()) {

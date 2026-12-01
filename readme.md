@@ -143,7 +143,7 @@ The app uses the dedicated OpenRouter Image API:
 - Discovery: `/api/v1/images/models`
 - Generation: `/api/v1/images`
 
-`src/lib/models/catalog.json` records the dated capability snapshot. The app refreshes capabilities from OpenRouter at runtime and keeps the snapshot as an explicit offline fallback. All nine requested canonical model IDs are present in the catalog. Nano Banana 2.1 is the default:
+`src/lib/models/catalog.json` records the dated capability snapshot. The app refreshes capabilities from OpenRouter at runtime and keeps the snapshot as an explicit offline fallback. Nano Banana 2.1 is the default:
 
 ```text
 google/gemini-3.1-flash-lite-image
@@ -157,7 +157,7 @@ bytedance-seed/seedream-5-0-lite
 bytedance-seed/seedream-5-0-pro
 ```
 
-The two original shorthand IDs are accepted as aliases. The general chat catalog is not used to decide image-model availability. Account access, credits, prices and actual rendering quality remain provider/account properties, not guarantees made by a dropdown.
+Catalog models also accept their ID without the vendor prefix. The general chat catalog is not used to decide image-model availability. Account access, credits, prices and actual rendering quality remain provider/account properties, not guarantees made by a dropdown.
 
 Before a request is sent, it is checked against the model’s capabilities and rebuilt from its allowlisted fields; input images are always embedded PNG, JPEG or WebP, never remote URLs. Up to 32 requests run at once. A host has to speak HTTP/2 to carry them all at the same time – browsers open at most six HTTP/1.1 connections per host and queue the rest, their 240-second timeout included. OpenRouter does, and so does an HTTPS `?openrouter_host` or `?ai_endpoint` behind a current reverse proxy.
 
@@ -224,7 +224,7 @@ Test logs and screenshots are written under `out/test/`.
 
 ## Boundaries
 
-This is an 8-bit browser-raster workflow, not an archival HDR or full color-management pipeline. Accepted PNG/JPEG/WebP source bytes are retained; other supported imports are normalized to WebP. JPEG XL uses a local, lazy WebAssembly worker. Image-size and export-size limits protect the browser; large documents and undo history still require substantial memory.
+This is an 8-bit browser-raster workflow, not an archival HDR or full color-management pipeline. Accepted PNG/JPEG/WebP source bytes are retained; other supported imports are normalized to WebP. Chromium decodes JPEG XL natively. Image-size and export-size limits protect the browser; large documents and undo history still require substantial memory.
 
 Image models can recompose or shift a subject. **Content-aware alignment** in a generated layer’s controls registers its output onto the canvas it was generated from. It is off by default because geometric registration can misinterpret legitimate edits, and it only moves content when it finds a reliable match. The first activation analyzes the images in a background worker; the result is stored with the layer, so later toggles are instant and survive reloads and portable projects. The layer’s world rectangle and the raw provider output never change; realigned content is clipped to the captured frame.
 

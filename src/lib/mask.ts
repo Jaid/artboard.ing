@@ -120,11 +120,15 @@ export function getFeatherField(settings: MaskSettings, size: Size, maxSide = 51
   return remember(fieldCache, getMaskKey(settings, grid, method), () => {
     const shape = getFeatherShape(settings, grid)
     const empty = settings.area <= 0 || !(shape.halfWidth > 0 && shape.halfHeight > 0)
+    const depth = empty ? new Float32Array(grid.width * grid.height) : method.getDepthField(shape, grid.width, grid.height)
+    if (empty) {
+      depth.fill(Number.NaN)
+    }
     return {
       ...grid,
       method,
       transition: shape.transition,
-      depth: empty ? new Float32Array(grid.width * grid.height).fill(Number.NaN) : method.getDepthField(shape, grid.width, grid.height),
+      depth,
     }
   })
 }

@@ -610,7 +610,7 @@ try {
       }
     })
     assert.equal(await page.evaluate(() => globalThis.artboarding!.editorStore.state.prompt), promptBefore, 'Clicking a tile no longer inserts its reference')
-    assert.deepEqual(details.items, ['Extract subject', 'Export', 'Delete'])
+    assert.deepEqual(details.items, ['Extract subject', 'Export…', 'Delete'])
     assert.ok(Math.max(details.image.width, details.image.height) > 400, `The picture is shown large: ${details.image.width} × ${details.image.height}`)
     assert.ok(details.inside, 'The dialog fits into the window')
     assert.equal(details.title, '2red')
@@ -698,17 +698,21 @@ try {
     await page.evaluate(() => globalThis.artboarding!.actions.undo())
     await page.evaluate(value => globalThis.artboarding!.editorStore.set({frame: value}), frame)
     await settle()
-    // Collection images download their original bytes.
+    // Collection images open the export dialog, which downloads their original bytes or re-encodes their pixels.
     await page.evaluate(() => {
       const downloads: Array<{
         href: string
         name: string
       }> = []
-      const {click} = HTMLAnchorElement.prototype
+      const original = Object.getOwnPropertyDescriptor(HTMLAnchorElement.prototype, 'click')
       Object.assign(globalThis, {
         downloads,
         restoreClick: () => {
-          HTMLAnchorElement.prototype.click = click
+          if (original) {
+            Object.defineProperty(HTMLAnchorElement.prototype, 'click', original)
+          } else {
+            Reflect.deleteProperty(HTMLAnchorElement.prototype, 'click')
+          }
         },
       })
       HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
@@ -720,15 +724,20 @@ try {
     })
     await page.click('[data-testid="ingredient"][data-index="1"] button', {button: 'right'})
     await page.waitForSelector('[role="menu"][aria-label="Collection context menu"]')
-    assert.deepEqual(await page.$$eval('[role="menu"] [role="menuitem"]', nodes => nodes.map(node => node.textContent)), ['Extract subject', 'Export', 'Delete'])
-    await button('Export')
-    const download = await page.waitForFunction(() => (globalThis as unknown as {downloads: Array<{
+    assert.deepEqual(await page.$$eval('[role="menu"] [role="menuitem"]', nodes => nodes.map(node => node.textContent)), ['Extract subject', 'Export…', 'Delete'])
+    await button('Export…')
+    await page.waitForSelector('[data-testid="export-dialog"][open]')
+    assert.equal(await page.$('[aria-label="Export region"]'), null, 'The region only applies to the canvas')
+    assert.ok(await page.$('[data-testid="export-dialog"] [data-format="webp-lossless"]'))
+    const nextDownload = (count: number) => page.waitForFunction(index => (globalThis as unknown as {downloads: Array<{
       href: string
       name: string
-    }>}).downloads[0]).then(handle => handle.jsonValue() as Promise<{
+    }>}).downloads[index], {}, count).then(handle => handle.jsonValue() as Promise<{
       href: string
       name: string
     }>)
+    await button('Save original file')
+    const download = await nextDownload(0)
     const exported = await page.evaluate(async href => {
       const h = globalThis.artboarding!
       const response = await fetch(href)
@@ -741,9 +750,33 @@ try {
         originalType: original.type,
       }
     }, download.href)
-    assert.ok(exported.same, 'Exporting a collection image must keep its original bytes')
+    assert.ok(exported.same, 'The original file of a collection image must keep its bytes')
     assert.equal(exported.type, exported.originalType)
     assert.match(download.name, /\.(jpg|jxl|png|svg|webp)$/)
+    await button('Save lossless WebP')
+    const losslessDownload = await nextDownload(1)
+    assert.match(losslessDownload.name, /\.webp$/)
+    const lossless = await page.evaluate(async href => {
+      const h = globalThis.artboarding!
+      const response = await fetch(href)
+      const blob = await response.blob()
+      const asset = h.assets.require(h.projectStore.state.ingredients.find(item => item.index === 1)!.assetId)
+      const [a, b] = await Promise.all([blob, asset.blob].map(async source => {
+        const bitmap = await createImageBitmap(source)
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(bitmap, 0, 0)
+        return ctx.getImageData(0, 0, bitmap.width, bitmap.height).data
+      }))
+      return {
+        type: blob.type,
+        same: a.length === b.length && a.every((value, i) => value === b[i]),
+      }
+    }, losslessDownload.href)
+    assert.equal(lossless.type, 'image/webp')
+    assert.ok(lossless.same, 'Lossless WebP must keep every pixel of a collection image')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('[data-testid="export-dialog"][open]'))
     await page.evaluate(() => (globalThis as unknown as {restoreClick: () => void}).restoreClick())
     // The frame view opens the raster export dialog, preset to the frame.
     await page.click('[data-testid="frame-view"] button', {button: 'right'})
@@ -1798,17 +1831,19 @@ try {
         height: 128,
       })
       const formats = []
-      for (const format of ['png', 'jpeg', 'webp'] as const) {
-        const blob = await h.renderExport('content', format)
+      for (const format of h.getExportFormats()) {
+        const blob = await h.renderExport({scope: 'content'}, format)
         const image = await createImageBitmap(blob)
         formats.push({
+          id: format.id,
+          expectedType: format.mediaType,
           type: blob.type,
           width: image.width,
           height: image.height,
         })
         image.close()
       }
-      const png = await h.renderExport('content', 'png')
+      const png = await h.renderExport({scope: 'content'}, h.getExportFormats()[0])
       if (isSecureContext) {
         await navigator.clipboard.write([new ClipboardItem({'image/png': png})])
         const items = await navigator.clipboard.read()
@@ -1823,7 +1858,8 @@ try {
     })
     assert.equal(result.plan.width, 2048)
     assert.equal(result.plan.height, 2048)
-    assert.deepEqual(result.formats.map(item => item.type), ['image/png', 'image/jpeg', 'image/webp'])
+    assert.ok(result.formats.some(format => format.id === 'png'))
+    assert.ok(result.formats.every(format => format.type === format.expectedType))
     assert.ok(result.formats.every(item => item.width === 2048 && item.height === 2048))
   })
   await check('Portable projects remap asset identity and autosave restores the same pixels', async () => {

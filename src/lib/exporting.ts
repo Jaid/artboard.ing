@@ -1,12 +1,11 @@
 import type {Rect} from './geometry.ts'
-import type {ExportFormat} from './image.ts'
 import type {Ingredient, Layer} from './state.ts'
 
 import {assets} from './assets.ts'
 import {getContentBounds, renderRegion} from './composite.ts'
 import {getGenerationRegion} from './generationRegion.ts'
 import {rectIntersection} from './geometry.ts'
-import {encodeCanvas, MAX_EDGE, MAX_PIXELS} from './image.ts'
+import {drawScaled, MAX_EDGE, MAX_PIXELS} from './image.ts'
 import {getContentRect, getLayerBounds} from './layerGeometry.ts'
 import {getErrorMessage, notify} from './notices.ts'
 import {editorStore, projectStore} from './state.ts'
@@ -18,30 +17,86 @@ export type ExportPolicy = {
   mode?: 'canvas' | 'custom' | 'detail'
   scale?: number
 }
-export const exportFormats: ReadonlyArray<{
+/** what an export renders: the canvas within a region, or a collection image at its own pixels */
+export type ExportSource = {
+  /** defaults to the export settings of the editor */
+  policy?: ExportPolicy
+  scope: ExportScope
+} | {
+  ingredient: Ingredient
+}
+export type ExportFormat = {
   extension: string
-  format: ExportFormat
+  id: string
+  lossless?: boolean
+  mediaType: string
+  /** formats without transparency get a white background instead of a black one */
+  opaque?: boolean
   quality?: number
   title: string
-}> = [
+}
+
+const png: ExportFormat = {
+  id: 'png',
+  mediaType: 'image/png',
+  extension: 'png',
+  title: 'PNG',
+  lossless: true,
+}
+/** Everything a browser might encode. Encoders a browser lacks silently fall back to PNG, so only the supported ones are offered. */
+const exportFormatCandidates: ReadonlyArray<ExportFormat> = [
+  png,
   {
-    format: 'png',
-    extension: 'png',
-    title: 'PNG',
+    id: 'jpeg',
+    mediaType: 'image/jpeg',
+    extension: 'jpg',
+    title: 'JPEG',
+    quality: 0.96,
+    opaque: true,
   },
   {
-    format: 'jpeg',
-    extension: 'jpg',
-    title: 'JPG',
+    id: 'webp',
+    mediaType: 'image/webp',
+    extension: 'webp',
+    title: 'WebP',
+    quality: 0.96,
+  },
+  // Chromium encodes WebP at quality 1 losslessly.
+  {
+    id: 'webp-lossless',
+    mediaType: 'image/webp',
+    extension: 'webp',
+    title: 'lossless WebP',
+    quality: 1,
+    lossless: true,
+  },
+  {
+    id: 'avif',
+    mediaType: 'image/avif',
+    extension: 'avif',
+    title: 'AVIF',
     quality: 0.96,
   },
   {
-    format: 'webp',
-    extension: 'webp',
-    title: 'WebP',
-    quality: 1,
+    id: 'jxl',
+    mediaType: 'image/jxl',
+    extension: 'jxl',
+    title: 'JPEG XL',
+    quality: 0.96,
   },
 ]
+let probe: HTMLCanvasElement | undefined
+const canEncode = (mediaType: string) => {
+  probe ??= Object.assign(document.createElement('canvas'), {
+    width: 1,
+    height: 1,
+  })
+  return probe.toDataURL(mediaType).startsWith(`data:${mediaType};`)
+}
+let exportFormats: ReadonlyArray<ExportFormat> | undefined
+/** the formats this browser can encode, PNG first; every browser supports PNG */
+export const getExportFormats = () => exportFormats ??= exportFormatCandidates.filter(format => format === png || canEncode(format.mediaType))
+export const describeExportFormat = (format: ExportFormat) => [format.lossless ? 'lossless' : `quality ${Math.round((format.quality ?? 1) * 100)}%`, format.opaque ? 'white instead of transparent background' : 'keeps transparency'].join(' · ')
 
 /** No coverage threshold: a tiny, high-resolution repair is still real image detail. */
 export function getExportPlan(layers: ReadonlyArray<Layer>, region: Rect, policy: ExportPolicy = {}) {
@@ -82,7 +137,7 @@ export const currentExportPolicy = (): ExportPolicy => ({
   scale: editorStore.state.exportScale,
 })
 
-export async function renderExport(scope: ExportScope, format: ExportFormat, quality?: number, policy: ExportPolicy = currentExportPolicy()) {
+function drawCanvasExport(scope: ExportScope, format: ExportFormat, policy: ExportPolicy = currentExportPolicy()) {
   const region = getExportRegion(scope)
   if (!region) {
     throw new Error('There is nothing to export yet.')
@@ -92,16 +147,39 @@ export async function renderExport(scope: ExportScope, format: ExportFormat, qua
   if (plan.limited && !policy.allowDownsample) {
     throw new Error(`Preserving all detail requires ${plan.requestedWidth} × ${plan.requestedHeight} pixels. Choose a smaller frame/custom scale, or explicitly allow the reduced export in Export settings. The editable project always keeps original pixels.`)
   }
-  const {canvas} = renderRegion({
+  return renderRegion({
     layers,
     region,
     size: plan,
-    background: format === 'jpeg' ? '#ffffff' : undefined,
+    background: format.opaque ? '#ffffff' : undefined,
     measureEmpty: false,
-  })
-  return encodeCanvas(canvas, format, quality)
+  }).canvas
 }
-export const createFileName = (extension: string) => `artboarding_${(new Date).toISOString().slice(0, 19).replaceAll(':', '-').replace('T', '_')}.${extension}`
+export const requireIngredientAsset = (ingredient: Ingredient) => {
+  const asset = assets.get(ingredient.assetId)
+  if (!asset) {
+    throw new Error(`The image of ![${ingredient.index}] is not loaded.`)
+  }
+  return asset
+}
+export async function renderExport(source: ExportSource, format: ExportFormat) {
+  let canvas: OffscreenCanvas
+  if ('ingredient' in source) {
+    const asset = requireIngredientAsset(source.ingredient)
+    canvas = drawScaled(asset.bitmap, asset, format.opaque ? '#ffffff' : undefined)
+  } else {
+    canvas = drawCanvasExport(source.scope, format, source.policy)
+  }
+  const blob = await canvas.convertToBlob({
+    type: format.mediaType,
+    quality: format.quality,
+  })
+  if (blob.type !== format.mediaType) {
+    throw new Error(`This browser cannot encode ${format.title}.`)
+  }
+  return blob
+}
+export const createFileName = (extension: string, date = new Date) => `artboarding_${date.toISOString().slice(0, 19).replaceAll(':', '-').replace('T', '_')}.${extension}`
 export function downloadBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
@@ -110,46 +188,6 @@ export function downloadBlob(blob: Blob, fileName: string) {
   anchor.click()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
-export async function exportImage(scope: ExportScope, format: ExportFormat, policy?: ExportPolicy) {
-  try {
-    const entry = exportFormats.find(candidate => candidate.format === format) ?? exportFormats[0]
-    const blob = await renderExport(scope, entry.format, entry.quality, policy)
-    downloadBlob(blob, createFileName(entry.extension))
-    notify('success', `${entry.title} exported.`)
-  } catch (error) {
-    notify('error', getErrorMessage(error))
-  }
-}
-export async function copyImage(scope: ExportScope, policy?: ExportPolicy) {
-  try {
-    if (!isSecureContext) {
-      throw new Error('Clipboard images require HTTPS or localhost. Use PNG download on this origin.')
-    }
-    await navigator.clipboard.write([new ClipboardItem({'image/png': renderExport(scope, 'png', undefined, policy)})])
-    notify('success', 'PNG copied to clipboard.')
-  } catch (error) {
-    notify('error', `Could not copy: ${getErrorMessage(error)}`)
-  }
-}
-
-/** The raster export dialog is opened from the context menu of the frame view in the collection. */
-export const exportDialogStore = new Store<{
-  /** explicit permission to export below full detail when the plan exceeds the pixel limits */
-  allowDownsample: boolean
-  open: boolean
-  scope: ExportScope
-}>({
-  allowDownsample: false,
-  open: false,
-  scope: 'frame',
-})
-export const openExportDialog = (scope: ExportScope = 'frame') => exportDialogStore.set({
-  allowDownsample: false,
-  open: true,
-  scope,
-})
-export const closeExportDialog = () => exportDialogStore.set({open: false})
-
 const mediaTypeExtensions: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/svg+xml': 'svg',
@@ -161,17 +199,63 @@ export const sanitizeFileName = (name: string) => {
   const cleaned = name.replaceAll(/[\u{0}-\u{1F}"*/:<>?\\|]+/gu, ' ').replaceAll(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 100).trim()
   return cleaned || undefined
 }
-export const getIngredientFileName = (ingredient: Pick<Ingredient, 'index' | 'name'>, mediaType: string) => `${sanitizeFileName(ingredient.name) ?? `artboarding_${ingredient.index}`}.${getExtension(mediaType)}`
-/** Saves the original bytes of a collection image, so nothing is re-encoded. */
+const getIngredientBaseName = (ingredient: Pick<Ingredient, 'index' | 'name'>) => sanitizeFileName(ingredient.name) ?? `artboarding_${ingredient.index}`
+export const getIngredientFileName = (ingredient: Pick<Ingredient, 'index' | 'name'>, mediaType: string) => `${getIngredientBaseName(ingredient)}.${getExtension(mediaType)}`
 export function exportIngredient(ingredient: Ingredient) {
   try {
-    const asset = assets.get(ingredient.assetId)
-    if (!asset) {
-      throw new Error(`The image of ![${ingredient.index}] is not loaded.`)
-    }
+    const asset = requireIngredientAsset(ingredient)
     downloadBlob(asset.blob, getIngredientFileName(ingredient, asset.blob.type))
     notify('success', `![${ingredient.index}] exported.`)
   } catch (error) {
     notify('error', getErrorMessage(error))
   }
 }
+export async function exportImage(source: ExportSource, format: ExportFormat) {
+  try {
+    const blob = await renderExport(source, format)
+    if ('ingredient' in source) {
+      downloadBlob(blob, `${getIngredientBaseName(source.ingredient)}.${format.extension}`)
+      notify('success', `![${source.ingredient.index}] exported as ${format.title}.`)
+    } else {
+      downloadBlob(blob, createFileName(format.extension))
+      notify('success', `${format.title} exported.`)
+    }
+  } catch (error) {
+    notify('error', getErrorMessage(error))
+  }
+}
+/** Browsers only take PNG as clipboard image. */
+export async function copyImage(source: ExportSource) {
+  try {
+    if (!isSecureContext) {
+      throw new Error('Clipboard images require HTTPS or localhost. Use PNG download on this origin.')
+    }
+    await navigator.clipboard.write([new ClipboardItem({'image/png': renderExport(source, png)})])
+    notify('success', 'PNG copied to clipboard.')
+  } catch (error) {
+    notify('error', `Could not copy: ${getErrorMessage(error)}`)
+  }
+}
+
+export const exportDialogStore = new Store<{
+  /** explicit permission to export below full detail when the plan exceeds the pixel limits */
+  allowDownsample: boolean
+  /** collection number of what is exported; 0 is the canvas */
+  index: number
+  open: boolean
+  /** the canvas region, only used for collection number 0 */
+  scope: ExportScope
+}>({
+  allowDownsample: false,
+  index: 0,
+  open: false,
+  scope: 'frame',
+})
+/** opens the export of a collection tile, where 0 is the canvas, preset to the frame region */
+export const openExportDialog = (index = 0) => exportDialogStore.set({
+  allowDownsample: false,
+  index,
+  open: true,
+  scope: 'frame',
+})
+export const closeExportDialog = () => exportDialogStore.set({open: false})

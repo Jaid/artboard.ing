@@ -2,7 +2,7 @@ import * as actions from './actions.ts'
 import {assets} from './assets.ts'
 import {flushAutosave, persistenceStore} from './autosave.ts'
 import {renderRegion} from './composite.ts'
-import {getExportPlan, renderExport} from './exporting.ts'
+import {getExportFormats, getExportPlan, renderExport} from './exporting.ts'
 import {generate, prepareGeneration} from './generation.ts'
 import {encodeCanvas} from './image.ts'
 import {openPortableProject, serializeProject} from './portableProject.ts'
@@ -17,6 +17,7 @@ export const debugHandle = {
   projectStore,
   renderExport,
   renderRegion,
+  getExportFormats,
   getExportPlan,
   generate,
   newProject,

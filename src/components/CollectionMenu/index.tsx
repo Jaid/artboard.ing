@@ -4,7 +4,7 @@ import type {ComponentProps} from 'react'
 
 import Menu, {MenuGroup, MenuItem, MenuRow} from '#component/Menu'
 import {removeIngredient} from '#src/lib/actions.ts'
-import {exportIngredient, openExportDialog} from '#src/lib/exporting.ts'
+import {openExportDialog} from '#src/lib/exporting.ts'
 import {transformIngredient} from '#src/lib/generation.ts'
 import {getIngredientOrientation, getSourceAssetId, orientationStore, setIngredientOrientation} from '#src/lib/ingredientOrientation.ts'
 import {getModel} from '#src/lib/models/index.ts'
@@ -25,6 +25,7 @@ export default function CollectionMenu({index, ...props}: Props) {
   const ingredient = useStore(projectStore, state => (index ? state.ingredients.find(item => item.index === index) : undefined))
   const hasArtwork = useStore(projectStore, state => state.layers.some(item => item.visible))
   const frameEnabled = useStore(editorStore, state => state.frameEnabled)
+  const imageLoaded = Boolean(useAsset(ingredient?.assetId))
   if (index && !ingredient) {
     return null
   }
@@ -35,7 +36,7 @@ export default function CollectionMenu({index, ...props}: Props) {
       <hr />
       <TransformItems ingredient={ingredient} />
       <hr />
-      <MenuItem onSelect={() => exportIngredient(ingredient)}>Export</MenuItem>
+      <MenuItem disabled={!imageLoaded} onSelect={() => openExportDialog(ingredient.index)}>Export…</MenuItem>
       <MenuItem onSelect={() => removeIngredient(ingredient.id)}>Delete</MenuItem>
     </> : <MenuItem disabled={!hasArtwork} onSelect={() => openExportDialog()}>Export…</MenuItem>}
   </Menu>

@@ -4,7 +4,7 @@ export type DecodedImage = Size & {
   bitmap: ImageBitmap
 }
 
-export type ExportFormat = 'jpeg' | 'png' | 'webp'
+export type ImageFormat = 'jpeg' | 'png' | 'webp'
 
 /** Import these formats unchanged so their original bytes can also be used as input references. */
 const upstreamMediaTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
@@ -111,7 +111,7 @@ export const decodeImage = async (blob: Blob): Promise<DecodedImage> => {
   }
 }
 
-export const encodeCanvas = (canvas: OffscreenCanvas, format: ExportFormat = 'png', quality?: number) => canvas.convertToBlob({
+export const encodeCanvas = (canvas: OffscreenCanvas, format: ImageFormat = 'png', quality?: number) => canvas.convertToBlob({
   type: `image/${format}`,
   quality,
 })

@@ -13,7 +13,7 @@ import {closeExportDialog, exportDialogStore, openExportDialog} from '#src/lib/e
 import {getModel, models} from '#src/lib/models/index.ts'
 import {createInitialEditorState, defaultGeneratedMask, editorStore, projectStore} from '#src/lib/state.ts'
 
-import {createEvidence, createIngredient, createLayer, createRect, resetProject} from './lib/fixtures.ts'
+import {createEvidence, createIngredient, createLayer, createRect, loadAsset, resetProject} from './lib/fixtures.ts'
 import testSassModulesPlugin from './lib/sassModulesPlugin.ts'
 
 // Monaco cannot run in happy-dom, so the editor is replaced with a plain textarea.
@@ -28,6 +28,9 @@ const TextareaEditor = ({value, onChange, placeholder}: {
 })
 await Bun.plugin(testSassModulesPlugin)
 await mock.module('monacozen', () => ({default: TextareaEditor}))
+// happy-dom claims to encode every image type, while browsers fall back to PNG for the ones they cannot encode.
+const encodableMediaTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
+HTMLCanvasElement.prototype.toDataURL = (type = 'image/png') => `data:${encodableMediaTypes.has(type) ? type : 'image/png'};base64,`
 async function renderComponent(componentSegment: string) {
   const {default: Component} = await import(`#src/components/${componentSegment}/index.tsx`) as {default: ComponentType}
   let result: ReturnType<typeof render> | undefined
@@ -204,7 +207,7 @@ describe('Ingredients', () => {
   })
 })
 describe('collection context menu', () => {
-  test('offers transforms, Export and Delete for items and Export… for the frame view', async () => {
+  test('offers transforms, Export… and Delete for items and Export… for the frame view', async () => {
     act(() => resetProject({ingredients: [createIngredient(1)]}))
     const {container} = await renderComponent('Ingredients')
     const menu = await renderComponent('ContextMenu')
@@ -214,18 +217,18 @@ describe('collection context menu', () => {
       clientY: 20,
     })
     expect(contextMenuStore.state.collectionIndex).toBe(1)
-    expect(labels()).toEqual(['Extract subject', 'Export', 'Delete'])
+    expect(labels()).toEqual(['Extract subject', 'Export…', 'Delete'])
     const transform = menu.container.querySelector<HTMLButtonElement>('[role="group"][aria-label="Transform"] [data-preset="extract-subject"]')!
     expect(transform.title).toStartWith('Extract the subject of this image in high quality on a neutral background\n')
     expect(transform.title).toContain(getModel(editorStore.state.modelId).title)
     expect(transform.title).toContain(editorStore.state.ratio)
-    // Without the image’s pixels there is nothing to transform.
+    // Without the image’s pixels there is nothing to transform or export.
     expect(transform.disabled).toBe(true)
+    expect(menuItems(menu.container).find(item => item.textContent === 'Export…')!.disabled).toBe(true)
     act(() => closeContextMenu())
     fireEvent.contextMenu(container.querySelector('[data-testid="frame-view"]')!)
     expect(contextMenuStore.state.collectionIndex).toBe(0)
     expect(labels()).toEqual(['Export…'])
-    // Without visible artwork there is nothing to export.
     expect(menuItems(menu.container)[0].disabled).toBe(true)
   })
   test('rotation and flip dropdowns reflect the entry', async () => {
@@ -316,7 +319,7 @@ describe('collection dialog', () => {
     // An import has no request capture.
     expect(dialog.querySelector('[data-testid="collection-dialog-prompt"]')).toBeNull()
     const dialogMenu = dialog.querySelector<HTMLElement>('[role="menu"]')!
-    expect(menuItems(dialogMenu).map(item => item.textContent)).toEqual(['Extract subject', 'Export', 'Delete'])
+    expect(menuItems(dialogMenu).map(item => item.textContent)).toEqual(['Extract subject', 'Export…', 'Delete'])
     act(() => closeCollectionDialog())
     expect(dialog.open).toBe(false)
     expect(dialog.textContent).toBe('')
@@ -367,8 +370,10 @@ describe('collection dialog', () => {
     expect(items[0].disabled).toBe(true)
   })
   test('arrow keys go through the tiles: left and right step, up jumps to the frame view and down to the last item', async () => {
+    // A loaded image enables the whole menu of the item.
+    await loadAsset('asset-arrow-keys')
     act(() => resetProject({
-      ingredients: [createIngredient(2), createIngredient(5), createIngredient(9)],
+      ingredients: [createIngredient(2), createIngredient(5), createIngredient(9, {assetId: 'asset-arrow-keys'})],
       nextIngredientIndex: 10,
     }))
     const {container} = await renderComponent('CollectionDialog')
@@ -697,5 +702,41 @@ describe('ExportDialog', () => {
     expect(container.querySelector<HTMLSelectElement>('[aria-label="Export region"]')?.value).toBe('frame')
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Close export"]')!.click())
     expect(exportDialogStore.state.open).toBe(false)
+  })
+  test('the canvas saves in every format the browser can encode, including lossless WebP', async () => {
+    const {container} = await renderComponent('ExportDialog')
+    act(() => openExportDialog())
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>('[data-testid="export-dialog"] button[type="button"]:not([aria-label])')]
+    expect(buttons.map(button => button.textContent)).toEqual(['Save PNG', 'Save JPEG', 'Save WebP', 'Save lossless WebP', 'Copy PNG to clipboard'])
+    expect(container.querySelector<HTMLButtonElement>('[data-format="webp-lossless"]')?.title).toBe('lossless · keeps transparency')
+    expect(container.querySelector<HTMLButtonElement>('[data-format="jpeg"]')?.title).toContain('white instead of transparent background')
+    expect(buttons.every(button => button.disabled)).toBe(true)
+  })
+  test('collection items get the same export, plus their original file', async () => {
+    act(() => resetProject({ingredients: [createIngredient(3, {name: 'Witch'})]}))
+    const {container} = await renderComponent('ExportDialog')
+    const dialog = container.querySelector<HTMLDialogElement>('[data-testid="export-dialog"]')!
+    act(() => openExportDialog(3))
+    expect(dialog.open).toBe(true)
+    expect(dialog.textContent).toContain('![3] · Witch')
+    // The region and resolution only apply to the canvas.
+    expect(dialog.querySelector('select')).toBeNull()
+    const buttons = [...dialog.querySelectorAll<HTMLButtonElement>('button[type="button"]:not([aria-label])')]
+    expect(buttons.map(button => button.textContent)).toEqual(['Save original file', 'Save PNG', 'Save JPEG', 'Save WebP', 'Save lossless WebP', 'Copy PNG to clipboard'])
+    // Without the image’s pixels there is nothing to export.
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('The image of ![3] is not loaded.')
+    expect(buttons.every(button => button.disabled)).toBe(true)
+    // Once loaded, it exports at its own resolution.
+    await act(() => loadAsset('asset-export-dialog', 1536, 1024))
+    act(() => resetProject({ingredients: [createIngredient(3, {
+      name: 'Witch',
+      assetId: 'asset-export-dialog',
+    })]}))
+    expect(dialog.querySelector('[role="alert"]')).toBeNull()
+    expect(dialog.querySelector('output')?.textContent).toBe(`${(1536).toLocaleString()} × ${(1024).toLocaleString()} px · 1.6 MP`)
+    expect(buttons.every(button => button.isConnected && !button.disabled)).toBe(true)
+    act(() => resetProject())
+    expect(exportDialogStore.state.open).toBe(false)
+    expect(dialog.open).toBe(false)
   })
 })

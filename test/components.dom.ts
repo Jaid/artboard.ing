@@ -55,6 +55,19 @@ const createTransformJob = (id: string, status: Job['status']): Job => ({
   sourceIngredientId: 'ingredient-1',
   ...status === 'failed' ? {error: 'Image API request failed (HTTP 402).'} : {},
 })
+/** a shot of a generation for the canvas, in a 3:1 frame */
+const createShotJob = (id: string, status: Job['status'], modelId = 'google/gemini-nano-banana-2.1'): Job => ({
+  id,
+  controller: new AbortController,
+  modelId,
+  prompt: 'A witch\non a broom',
+  startedAt: Date.now(),
+  status,
+  target: 'canvas',
+  layerId: 'layer',
+  rect: createRect(300, 100),
+  ...status === 'failed' ? {error: 'Image API request failed (HTTP 402).'} : {},
+})
 const menuItems = (container: HTMLElement) => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
 const getDialog = (container: HTMLElement) => container.querySelector<HTMLDialogElement>('[data-testid="collection-dialog"]')!
 afterEach(() => {
@@ -158,6 +171,22 @@ describe('Ingredients', () => {
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')!.click())
     expect(editorStore.state.jobs).toEqual([])
     expect(container.querySelector('[data-testid="transform-job"]')).toBeNull()
+  })
+  test('requested images stand in the collection as ghosts with the logo of their model until they arrive', async () => {
+    act(() => editorStore.set({jobs: [createShotJob('nano', 'running'), createTransformJob('transform', 'running'), createShotJob('grok', 'running', 'x-ai/grok-imagine-image-2.0'), createShotJob('failed', 'failed')]}))
+    const {container} = await renderComponent('Ingredients')
+    // They stand in the order they were requested, transforms included; failed shots report on the canvas instead.
+    expect([...container.querySelectorAll<HTMLElement>('[data-testid="generation-job"], [data-testid="transform-job"]')].map(tile => tile.dataset.testid)).toEqual(['generation-job', 'transform-job', 'generation-job'])
+    const ghosts = [...container.querySelectorAll<HTMLElement>('[data-testid="generation-job"]')]
+    expect(ghosts.map(ghost => ghost.getAttribute('aria-label'))).toEqual(['Generating with Nano Banana 2.1 · 0 s', 'Generating with Grok Imagine 2.0 · 0 s'])
+    // Shaped like the frame, as far as thumbnails go.
+    expect(ghosts[0].style.aspectRatio).toBe('2 / 1')
+    expect(ghosts[0].title).toBe('A witch\nNano Banana 2.1')
+    expect(ghosts.every(ghost => ghost.querySelector<HTMLElement>('[data-testid="generation-job-logo"] > span')?.style.getPropertyValue('--icon').startsWith('url("'))).toBe(true)
+    expect(container.textContent).not.toContain('Drop, paste or choose images')
+    act(() => ghosts[1].querySelector<HTMLButtonElement>('[aria-label="Cancel shot"]')!.click())
+    expect(editorStore.state.jobs.map(job => job.id)).toEqual(['nano', 'transform', 'failed'])
+    expect(container.querySelectorAll('[data-testid="generation-job"]')).toHaveLength(1)
   })
   test('hovering a tile marks it for the prompt, the layers and the canvas', async () => {
     act(() => resetProject({ingredients: [createIngredient(4)]}))

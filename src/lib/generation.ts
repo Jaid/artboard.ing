@@ -3,7 +3,7 @@ import type {Rect} from './geometry.ts'
 import type {ImageRequest} from './imageApi.ts'
 import type {ImageModel} from './models/index.ts'
 import type {RatioString} from './ratio.ts'
-import type {GenerationEvidence, IngredientEvidence, Job, JobTarget, Layer} from './state.ts'
+import type {GenerationEvidence, GenerationInputs, IngredientEvidence, Job, JobTarget, Layer} from './state.ts'
 
 import queryParameters from '#src/queryParameters.ts'
 
@@ -14,6 +14,7 @@ import {frameHasContent, getUpstreamCanvasSize, renderRegion} from './composite.
 import {setContentAwareAlignment, supportsContentAwareAlignment} from './contentAware.ts'
 import {createId} from './createId.ts'
 import {createDemoImage} from './demo.ts'
+import {findContextMatch} from './generationContext.ts'
 import {getGenerationRegion} from './generationRegion.ts'
 import {blobToDataUrl, encodeCanvas, prepareUpstreamImage} from './image.ts'
 import {parseImageResult, readBoundedBody, validateImageRequest} from './imageApi.ts'
@@ -34,7 +35,7 @@ export type GenerationOverrides = {
   prompt?: string
 }
 export type ShotOptions = {
-  /** the layer the results land in; retried shots pass the one their siblings already landed in */
+  /** the layer the results land in, even if another one has the same context; retried shots pass the one their siblings were meant for */
   layerId?: string
   /** how many images to request; the shots dropdown decides when absent */
   shots?: number
@@ -96,6 +97,8 @@ type GenerationTask = {
   /** where the result lands: a new layer or revision in the captured frame, or a new collection item */
   destination: JobTarget
   epoch: number
+  /** whether a canvas result may land in another layer than its destination’s, if that layer or its pending shots have the very same context */
+  joinsMatchingLayer?: boolean
   model: ImageModel
   /** name of the result; derived from the prompt when absent */
   name?: string
@@ -105,7 +108,7 @@ type GenerationTask = {
   /** referenced collection images in prompt order */
   referenceAssetIds: ReadonlyArray<string>
   resolution: string
-  /** distinguishes the procedural demo images of rerolls; each further shot adds one */
+  /** distinguishes the procedural demo images of the takes in one layer; each further shot adds one */
   variation?: number
 }
 /** the input images of a task, encoded once and shared by all of its shots */
@@ -140,11 +143,18 @@ const ensureDispatchable = (task: GenerationTask, shots: number) => {
   return Math.min(shots, free)
 }
 
+type SettledGeneration = {
+  inputs: PreparedInputs
+  jobs: ReadonlyArray<Job>
+  task: GenerationTask
+}
+
 /**
  * Snapshot first, encode second, send last. Store mutations during a request cannot change its inputs or placement.
  * Every shot sends the very same request, and all of them land in one layer as its revisions.
+ * Without an explicit layer, they join the generated layer – or the shots still on their way to one – with the very same context, even if the model or its settings changed in between.
  */
-export async function generate(overrides: GenerationOverrides = {}, {layerId = createId(), shots = editorStore.state.shots}: ShotOptions = {}) {
+export async function generate(overrides: GenerationOverrides = {}, {layerId, shots = editorStore.state.shots}: ShotOptions = {}) {
   const epoch = getWorkspaceEpoch()
   const capturedAt = Date.now()
   let prepared: ReturnType<typeof prepareGeneration>
@@ -179,8 +189,9 @@ export async function generate(overrides: GenerationOverrides = {}, {layerId = c
     destination: {
       target: 'canvas',
       rect: editor.frame,
-      layerId,
+      layerId: layerId ?? createId(),
     },
+    joinsMatchingLayer: layerId === undefined,
     ratio: editor.ratio,
     resolution: editor.resolution,
     quality: editor.quality,
@@ -232,7 +243,6 @@ export async function reroll(layerId: string, shots = editorStore.state.shots) {
     compiledPrompt: evidence.compiledPrompt,
     canvas: evidence.canvasAssetId ? {assetId: evidence.canvasAssetId} : undefined,
     referenceAssetIds: evidence.referenceAssetIds,
-    variation: getRevisions(layer).length,
   }, shots)
 }
 
@@ -302,8 +312,13 @@ async function runGeneration(task: GenerationTask, shots = 1) {
   }))
   const releases: Array<() => void> = []
   try {
-    const inputs = await prepareInputs(task, releases)
-    await Promise.all(jobs.map((job, shot) => runShot(task, inputs, job, signals[shot], shot)))
+    const prepared = await prepareInputs(task, releases)
+    const settled = task.destination.target === 'canvas' ? await settleCanvasDestination(task, prepared, jobs, releases) : {
+      task,
+      inputs: prepared,
+      jobs,
+    }
+    await Promise.all(settled.jobs.map((job, shot) => runShot(settled.task, settled.inputs, job, signals[shot], shot)))
   } catch (error) {
     for (const [shot, job] of jobs.entries()) {
       failJob(task, job, signals[shot], error)
@@ -313,6 +328,72 @@ async function runGeneration(task: GenerationTask, shots = 1) {
       release()
     }
   }
+}
+/** the latest settling of a canvas destination; each one waits for the previous, so generations started at the same time still find each other */
+let settling: Promise<unknown> = Promise.resolve()
+/**
+ * Decides the layer the shots of a canvas task land in, then records their inputs on their jobs, so later generations can join them.
+ * A joining generation takes over the captured images of what it joins – they are the very same bytes – and its demo images continue after the takes already there.
+ */
+function settleCanvasDestination(task: GenerationTask, inputs: PreparedInputs, jobs: ReadonlyArray<Job>, releases: Array<() => void>) {
+  const step = settling.then(async (): Promise<SettledGeneration> => {
+    const {destination} = task
+    if (destination.target !== 'canvas' || task.epoch !== getWorkspaceEpoch()) {
+      return {
+        task,
+        inputs,
+        jobs,
+      }
+    }
+    const match = task.joinsMatchingLayer ? await findContextMatch({
+      rect: destination.rect,
+      compiledPrompt: task.compiledPrompt,
+      canvasAssetId: inputs.canvasAsset?.id,
+      referenceAssetIds: inputs.referenceAssetIds,
+    }, projectStore.state.layers, editorStore.state.jobs) : undefined
+    let settledInputs = inputs
+    const reused = match ? [match.context.canvasAssetId, ...match.context.referenceAssetIds].filter(id => id !== undefined) : []
+    if (match && reused.every(id => assets.has(id))) {
+      releases.push(assets.pin(reused))
+      settledInputs = {
+        ...inputs,
+        canvasAsset: match.context.canvasAssetId === undefined ? undefined : assets.require(match.context.canvasAssetId),
+        referenceAssetIds: [...match.context.referenceAssetIds],
+      }
+    }
+    const layerId = match?.layerId ?? destination.layerId
+    const ids = new Set(jobs.map(job => job.id))
+    const layer = getLayer(layerId)
+    const pending = editorStore.state.jobs.filter(job => job.target === 'canvas' && job.layerId === layerId && !ids.has(job.id)).length
+    const recorded: GenerationInputs = {
+      canvasAssetId: settledInputs.canvasAsset?.id,
+      compiledPrompt: task.compiledPrompt,
+      referenceAssetIds: settledInputs.referenceAssetIds,
+    }
+    const settle = (job: Job): Job => (job.target === 'canvas' ? {
+      ...job,
+      layerId,
+      inputs: recorded,
+    } : job)
+    editorStore.set(state => ({
+      ...state,
+      jobs: state.jobs.map(job => (ids.has(job.id) ? settle(job) : job)),
+    }))
+    return {
+      task: {
+        ...task,
+        destination: {
+          ...destination,
+          layerId,
+        },
+        variation: (layer ? getRevisions(layer).length : 0) + pending,
+      },
+      inputs: settledInputs,
+      jobs: jobs.map(settle),
+    }
+  })
+  settling = step.catch(() => {})
+  return step
 }
 /** Encodes the captured canvas and the referenced collection images and builds the request. Every image stays pinned until the releases run. */
 async function prepareInputs(task: GenerationTask, releases: Array<() => void>): Promise<PreparedInputs> {

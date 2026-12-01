@@ -31,6 +31,9 @@ export type GenerationEvidence = {
   resolution: string
 }
 
+/** what a generation sends besides its model settings: the prompt as the model receives it and the input images, the captured canvas first */
+export type GenerationInputs = Pick<GenerationEvidence, 'canvasAssetId' | 'compiledPrompt' | 'referenceAssetIds'>
+
 /** the request capture of a generated collection image; transforms have no frame, because their result lands in the collection */
 export type IngredientEvidence = Omit<GenerationEvidence, 'frame'> & Partial<Pick<GenerationEvidence, 'frame'>>
 
@@ -120,10 +123,12 @@ export type JobStatus = 'failed' | 'running'
 
 /** where the result of a job lands */
 export type JobTarget = {
+  /** the inputs the shot is sent with, known once they are prepared; until then the layer it lands in may still change */
+  inputs?: GenerationInputs
   /**
    * the generated layer the result lands in: an existing one gets another revision, otherwise the layer is created with this ID
    *
-   * The shots of one generation share it, so whichever finishes first creates the layer and the others become its alternatives. Rerolls use the ID of the rerolled layer.
+   * The shots of one generation share it, so whichever finishes first creates the layer and the others become its alternatives. Rerolls use the ID of the rerolled layer, and a generation with the very same context as an existing layer or other shots joins theirs.
    */
   layerId: string
   /** the captured frame the result is placed in */

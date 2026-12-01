@@ -1,9 +1,9 @@
-import type {CollectionJob, Ingredient} from '#src/lib/state.ts'
+import type {CanvasJob, CollectionJob, Ingredient} from '#src/lib/state.ts'
 import type {ThumbnailFit} from '#src/lib/thumbnailFit.ts'
-import type {MouseEvent, ReactNode} from 'react'
+import type {CSSProperties, MouseEvent, ReactNode} from 'react'
 
 import {RotateCw, X} from 'lucide-react'
-import {useEffect, useId, useRef, useSyncExternalStore} from 'react'
+import {useEffect, useId, useRef, useState, useSyncExternalStore} from 'react'
 
 import {addIngredients} from '#src/lib/actions.ts'
 import {assets} from '#src/lib/assets.ts'
@@ -15,8 +15,8 @@ import {renderRegion} from '#src/lib/composite.ts'
 import {openCollectionMenu} from '#src/lib/contextMenu.ts'
 import {pickImageFiles} from '#src/lib/filePicker.ts'
 import {dismissJob, transformIngredient} from '#src/lib/generation.ts'
-import {getModel} from '#src/lib/models/index.ts'
-import {getErrorMessage, notify} from '#src/lib/notices.ts'
+import {describeModel, getModel} from '#src/lib/models/index.ts'
+import {notifyError} from '#src/lib/notices.ts'
 import {insertIntoPrompt} from '#src/lib/promptEditor.ts'
 import {parseRatio} from '#src/lib/ratio.ts'
 import {editorStore, projectStore} from '#src/lib/state.ts'
@@ -42,6 +42,8 @@ const openMenu = (event: MouseEvent, index: number) => {
 /** pixels per tile pixel the frame view renders at, so it stays crisp on high-density screens */
 const maxFrameViewDensity = 2
 const fallbackTileHeight = 76
+/** how long after its creation a collection item still counts as just arrived, in milliseconds */
+const freshDuration = 2000
 /** distance kept between an unrolled picture and the window edges */
 const unrollMargin = 8
 
@@ -67,6 +69,8 @@ type TileProps = {
   'aria-label': string
   /** draws the uncropped picture into a canvas instead of showing an image URL */
   drawUnrolled?: (canvas: HTMLCanvasElement, size: Size) => void
+  /** whether the tile just arrived, so it materializes in place of its ghost */
+  fresh?: boolean
   /** width ÷ height of the complete picture */
   fullAspect: number
   index: number
@@ -80,27 +84,27 @@ type TileProps = {
 }
 
 const addFiles = async () => {
-  try {
-    for (const item of await addIngredients(await pickImageFiles())) {
-      insertIntoPrompt(getReferenceText(item))
-    }
-  } catch (error) {
-    notify('error', getErrorMessage(error))
+  for (const item of await addIngredients(await pickImageFiles())) {
+    insertIntoPrompt(getReferenceText(item))
   }
 }
 
-/** The collection: the live frame view, then every numbered image as an equally tall thumbnail. Click opens its details; drag it into the prompt or onto the canvas. */
+/**
+ * The collection: the live frame view, then every numbered image as an equally tall thumbnail. Click opens its details; drag it into the prompt or onto the canvas.
+ * Requested images stand at the end in the order they were requested, until their collection items take their place.
+ */
 export default function Ingredients() {
   const ingredients = useStore(projectStore, state => state.ingredients)
   const jobs = useStore(editorStore, state => state.jobs)
   const assetRevision = useAssetRevision()
-  const transforms = jobs.filter(job => job.target === 'collection')
+  // Failed shots for the canvas report on the canvas; only failed transforms have no other place.
+  const pending = jobs.filter(job => job.target === 'collection' || job.status === 'running')
   return <section className={css.container} aria-label='Image collection' data-testid='ingredients'>
     <div className={css.grid}>
       <FrameView assetRevision={assetRevision} />
       {ingredients.map(ingredient => <IngredientTile key={ingredient.id} ingredient={ingredient} />)}
-      {transforms.map(job => <TransformJobTile key={job.id} job={job} />)}
-      {!ingredients.length && !transforms.length && <button className={css.empty} type='button' onClick={() => void addFiles()}>Drop, paste or choose images for the collection</button>}
+      {pending.map(job => (job.target === 'collection' ? <TransformJobTile key={job.id} job={job} /> : <GenerationJobTile key={job.id} job={job} />))}
+      {!ingredients.length && !pending.length && <button className={css.empty} type='button' onClick={() => void addFiles().catch(notifyError)}>Drop, paste or choose images for the collection</button>}
     </div>
   </section>
 }
@@ -113,7 +117,7 @@ export function CollectionNumber({index, kind}: {
   return <span className={css.badge} data-kind={kind}>{index}</span>
 }
 /** A collection tile. Hovering it reveals a rich tooltip above it and, if the thumbnail is cropped, the complete picture in place. */
-function Tile({drawUnrolled, fullAspect, index, kind, media, onDragStart, testId, tooltip, unrolledSource, ...props}: TileProps) {
+function Tile({drawUnrolled, fresh, fullAspect, index, kind, media, onDragStart, testId, tooltip, unrolledSource, ...props}: TileProps) {
   const fit = getThumbnailFit(fullAspect, 1)
   const tooltipId = `collection-tooltip-${useId()}`
   const tileRef = useRef<HTMLDivElement>(null)
@@ -163,6 +167,7 @@ function Tile({drawUnrolled, fullAspect, index, kind, media, onDragStart, testId
   return <div
     className={css.tile}
     data-crop={fit.crop}
+    data-fresh={fresh || undefined}
     data-index={index}
     data-kind={kind}
     data-testid={testId}
@@ -291,8 +296,11 @@ function IngredientTile({ingredient}: {ingredient: Ingredient}) {
   const layers = useStore(projectStore, state => state.layers)
   const kind = ingredient.kind
   const reference = getReferenceText(ingredient)
+  // Only an item that was just added materializes; restored projects and undo steps show their tiles right away.
+  const [fresh] = useState(() => Date.now() - ingredient.createdAt < freshDuration)
   return <Tile
     aria-label={`Show ${reference} · ${ingredient.name}`}
+    fresh={fresh}
     fullAspect={asset ? asset.width / asset.height : 1}
     index={ingredient.index}
     kind={kind}
@@ -303,6 +311,33 @@ function IngredientTile({ingredient}: {ingredient: Ingredient}) {
     onDragStart={dataTransfer => startIngredientDrag(dataTransfer, ingredient)}
   />
 }
+/**
+ * A requested image on its way into the collection, shaped like its frame and glowing like the overlay above that frame.
+ * The logo of the model pulses in the middle, the captured canvas shines through as a ghost once it is known, and the collection item takes its place the moment the image arrives.
+ */
+function GenerationJobTile({job}: {job: CanvasJob}) {
+  const seconds = useElapsedSeconds(job.startedAt, true)
+  const model = describeModel(job.modelId)
+  const canvas = job.inputs?.canvasAssetId === undefined ? undefined : assets.get(job.inputs.canvasAssetId)
+  return <div
+    className={css.ghost}
+    aria-busy
+    aria-label={`Generating with ${model.title} · ${seconds} s`}
+    data-kind='generated'
+    data-testid='generation-job'
+    role='group'
+    style={{aspectRatio: String(getThumbnailFit(job.rect.width, job.rect.height).aspect)}}
+    title={`${job.prompt.trim().split('\n')[0]}\n${model.title}`}
+  >
+    {canvas && <img className={css.ghostCanvas} alt='' draggable={false} src={canvas.url} />}
+    <span className={css.ghostAurora} />
+    {model.icon && <span className={css.ghostLogo} data-testid='generation-job-logo'><span style={{'--icon': `url("${model.icon.url}")`} as CSSProperties} /></span>}
+    <span className={css.ghostScan} />
+    <span className={css.ghostRing} />
+    <span className={css.ghostStatus}><span className={css.spinner} />{seconds} s</span>
+    <span className={css.pendingActions}><button className={css.pendingButton} aria-label='Cancel shot' title='Cancel this shot' type='button' onClick={() => dismissJob(job.id)}><X size={11} /></button></span>
+  </div>
+}
 /** A transform that is running or has failed, shaped like the requested ratio. Once done, the new collection item takes its place. */
 function TransformJobTile({job}: {job: CollectionJob}) {
   const running = job.status === 'running'
@@ -311,7 +346,7 @@ function TransformJobTile({job}: {job: CollectionJob}) {
   const title = `${findTransformPreset(job.presetId)?.title ?? 'Transform'}${source ? ` of ${getReferenceText(source)}` : ''}`
   const retry = () => {
     dismissJob(job.id)
-    void transformIngredient(job.sourceIngredientId, job.presetId)
+    transformIngredient(job.sourceIngredientId, job.presetId).catch(notifyError)
   }
   return <div
     className={css.pending}

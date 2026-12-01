@@ -1116,8 +1116,17 @@ try {
     assert.equal(overlays.length, 1, 'The shots share one overlay')
     assert.match(overlays[0], /^3 shots · Nano Banana 2\.1 · \d+ s$/)
     assert.equal(await page.$eval('[data-testid="generate"]', node => node.textContent.trim().at(-1)), '3', 'The badge counts every running shot')
+    const ghosts = await page.$$eval('[data-testid="generation-job"]', nodes => nodes.map(node => ({
+      logo: Boolean(node.querySelector('[data-testid="generation-job-logo"]')),
+      last: !node.nextElementSibling || node.nextElementSibling.matches('[data-testid="generation-job"]'),
+    })))
+    assert.deepEqual(ghosts, Array.from({length: 3}, () => ({
+      logo: true,
+      last: true,
+    })), 'Every requested shot stands at the end of the collection as a ghost with the model logo')
     await release()
     await page.waitForFunction(() => globalThis.artboarding!.editorStore.state.jobs.length === 0)
+    assert.equal(await page.$('[data-testid="generation-job"]'), null, 'The collection items take the places of their ghosts')
     const sent = requests.slice(count)
     assert.equal(sent.length, 3)
     assert.ok(sent.every(request => JSON.stringify(request) === JSON.stringify(sent[0])), 'Every shot sends the very same request')
@@ -1130,7 +1139,6 @@ try {
         layers: h.projectStore.state.layers.length,
         ingredients: h.projectStore.state.ingredients.length,
         revisions: layer.revisions?.length,
-        outputs: new Set(layer.revisions?.map(revision => revision.evidence.outputAssetId)).size,
       }
     })
     assert.equal(state.layers, before.layers + 1, 'All shots land in a single new layer')
@@ -1159,6 +1167,118 @@ try {
     })
     assert.deepEqual(after, before)
     await page.select('[data-testid="shots-select"]', '1')
+  })
+  await check('Generations with the very same context join one layer, whatever the model and shots', async () => {
+    const before = await page.evaluate(() => {
+      const h = globalThis.artboarding!
+      h.editorStore.set({prompt: 'Takes on the same request'})
+      return {
+        frame: {...h.editorStore.state.frame},
+        layers: h.projectStore.state.layers.length,
+        ingredients: h.projectStore.state.ingredients.length,
+      }
+    })
+    const count = requests.length
+    const waitForPending = async (expected: number) => {
+      for (let i = 0; i < 300 && pending.length < expected; i++) {
+        await Bun.sleep(10)
+      }
+      assert.equal(pending.length, expected)
+    }
+    const settled = (layers: number) => page.waitForFunction(expected => globalThis.artboarding!.editorStore.state.jobs.length === 0 && globalThis.artboarding!.projectStore.state.layers.length === expected, {}, layers)
+    defer = true
+    await page.select('[data-testid="shots-select"]', '2')
+    await page.click('[data-testid="generate"]')
+    await waitForPending(2)
+    // While those still run, another model is asked for one more take of the same request.
+    await page.select('[data-testid="model-select"]', 'x-ai/grok-imagine-image-2.0')
+    await page.select('[data-testid="shots-select"]', '1')
+    await page.click('[data-testid="generate"]')
+    await waitForPending(3)
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="job-overlay"]').length === 1, {timeout: 3000})
+    assert.match(await page.$eval('[data-testid="job-overlay"]', node => node.textContent), /^3 shots · /, 'The joining take shares the overlay')
+    await release()
+    await settled(before.layers + 1)
+    const sent = requests.slice(count)
+    assert.deepEqual(sent.map(request => request.model), ['google/gemini-nano-banana-2.1', 'google/gemini-nano-banana-2.1', 'x-ai/grok-imagine-image-2.0'])
+    assert.deepEqual(sent[2].input_references, sent[0].input_references, 'The joining take sends the very same input images')
+    const layerState = () => page.evaluate(() => {
+      const h = globalThis.artboarding!
+      const layer = h.projectStore.state.layers.findLast(item => item.evidence?.prompt === 'Takes on the same request' && item.revisions)!
+      return {
+        id: layer.id,
+        name: layer.name,
+        models: layer.revisions!.map(revision => revision.evidence.modelId),
+        sharedCanvas: layer.revisions!.every(revision => revision.evidence.canvasAssetId === layer.revisions![0].evidence.canvasAssetId),
+      }
+    })
+    const first = await layerState()
+    assert.deepEqual(first.models.toSorted(), ['google/gemini-nano-banana-2.1', 'google/gemini-nano-banana-2.1', 'x-ai/grok-imagine-image-2.0'])
+    assert.equal(first.sharedCanvas, true, 'The takes share one captured canvas')
+    // Elsewhere, the same prompt is a generation of its own.
+    await page.evaluate(frame => globalThis.artboarding!.editorStore.set({frame: {
+      ...frame,
+      x: frame.x + 20_000,
+    }}), before.frame)
+    await page.click('[data-testid="generate"]')
+    await settled(before.layers + 2)
+    // Back in place with the first layer hidden, the canvas inside the frame looks as it did, so the take joins that layer.
+    await page.evaluate(({frame, id}) => {
+      const h = globalThis.artboarding!
+      h.editorStore.set({frame})
+      h.actions.updateLayer(id, {visible: false})
+    }, {
+      frame: before.frame,
+      id: first.id,
+    })
+    await page.click('[data-testid="generate"]')
+    await page.waitForFunction(id => globalThis.artboarding!.editorStore.state.jobs.length === 0 && globalThis.artboarding!.projectStore.state.layers.find(layer => layer.id === id)?.revisions?.length === 4, {}, first.id)
+    assert.equal(await page.evaluate(() => globalThis.artboarding!.projectStore.state.layers.length), before.layers + 2, 'The take adds no layer')
+    const joined = await layerState()
+    assert.equal(joined.sharedCanvas, true, 'The joining take reuses the captured canvas')
+    // Shown again, the layer is part of the canvas inside the frame, so the next generation patches it with a layer of its own.
+    await page.evaluate(id => globalThis.artboarding!.actions.updateLayer(id, {visible: true}), first.id)
+    await page.click('[data-testid="generate"]')
+    await settled(before.layers + 3)
+    // The count of the revision selector opens the viewer, restricted to the revisions of that layer.
+    const indices = await page.evaluate(id => {
+      const h = globalThis.artboarding!
+      const layer = h.projectStore.state.layers.find(item => item.id === id)!
+      return layer.revisions!.map(revision => h.projectStore.state.ingredients.find(item => item.assetId === revision.assetId)!.index)
+    }, first.id)
+    await page.click(`[aria-label="Show the 4 revisions of ${first.name}"]`)
+    await page.waitForSelector('[data-testid="collection-dialog"][open]')
+    const shown = () => page.evaluate(() => Number(document.querySelector('[data-testid="collection-dialog"] h2 > span')!.textContent))
+    const press = async (key: KeyInput) => {
+      await page.keyboard.press(key)
+      await settle()
+      return shown()
+    }
+    assert.equal(await shown(), indices.at(-1), 'The shown revision opens first')
+    assert.equal(await press('ArrowUp'), indices[0], '↑ shows the first revision')
+    assert.equal(await press('ArrowLeft'), indices.at(-1), '← wraps around within the revisions')
+    assert.equal(await press('ArrowDown'), indices.at(-1), '↓ shows the last revision')
+    assert.equal(await press('ArrowRight'), indices[0])
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('[data-testid="collection-dialog"][open]'))
+    // 4 landed takes in the first layer, one elsewhere, one patch and the two visibility changes
+    const after = await page.evaluate(() => {
+      const h = globalThis.artboarding!
+      for (let i = 0; i < 8; i++) {
+        h.actions.undo()
+      }
+      h.actions.selectLayer(null)
+      h.editorStore.set({prompt: 'A localized detail repair'})
+      return {
+        layers: h.projectStore.state.layers.length,
+        ingredients: h.projectStore.state.ingredients.length,
+      }
+    })
+    assert.deepEqual(after, {
+      layers: before.layers,
+      ingredients: before.ingredients,
+    })
+    await page.select('[data-testid="model-select"]', 'google/gemini-nano-banana-2.1')
   })
   await check('Transform presets ignore the prompt and add a collection item with the current model, resolution and ratio', async () => {
     const before = await page.evaluate(() => {

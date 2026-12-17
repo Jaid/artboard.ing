@@ -7,6 +7,7 @@
       "dependencies": {
         "@ai-sdk/provider": "4.0.39",
         "@lobehub/icons-static-svg": "1.106.0",
+        "@tanstack/react-hotkeys": "1.0.0",
         "ai": "7.0.180",
         "antimono": "0.1.0",
         "clsx": "2.1.1",
@@ -241,6 +242,10 @@
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
     "@stylistic/eslint-plugin": ["@stylistic/eslint-plugin@6.0.1", "", { "dependencies": { "@eslint-community/eslint-utils": "^4.10.1", "@typescript-eslint/types": "^8.72.2", "@typescript-eslint/visitor-keys": "^8.72.2", "espree": "^11.2.0", "picomatch": "^4.0.7" }, "peerDependencies": { "eslint": "^9.0.0 || ^10.0.0", "oxlint": "^1.55.0" }, "optionalPeers": ["eslint", "oxlint"] }, "sha512-7nyi2RmGIuzBYGq5C8cFaoQsh+COfo6oHMWCygzg2iaqJJ4RDThaKCMYRkkOUAQWv80R7sbBbpuKZfulH7bFcw=="],
+
+    "@tanstack/hotkeys": ["@tanstack/hotkeys@1.0.0", "", {}, "sha512-EiIszTYLfrJOTLAE0TbN/W3a+1nnB/va8HaobUQbNYZy9oxh/cJ7lzC8JT98QPJFzoskWLpNOIjTb3pJvYGCrw=="],
+
+    "@tanstack/react-hotkeys": ["@tanstack/react-hotkeys@1.0.0", "", { "dependencies": { "@tanstack/hotkeys": "1.0.0" }, "peerDependencies": { "react": ">=18.0.0", "react-dom": ">=18.0.0" } }, "sha512-/CCHaKmTHixY6owOHiFaI3spIGTATKW9eCbCdWu6C6CY/DzHPLYNLt2UWnIO7fPLR1ySOLHCw1GAcBLmxPTPYQ=="],
 
     "@testing-library/dom": ["@testing-library/dom@10.4.2", "", { "dependencies": { "@babel/code-frame": "^7.10.4", "@babel/runtime": "^7.12.5", "@types/aria-query": "^5.0.1", "aria-query": "5.3.0", "dom-accessibility-api": "^0.5.9", "lz-string": "^1.5.0", "picocolors": "1.1.1", "pretty-format": "^27.0.2" } }, "sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q=="],
 

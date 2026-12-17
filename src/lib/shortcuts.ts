@@ -1,137 +1,118 @@
-import type {EditorState} from './state.ts'
+import type {AppHotkeyChordOptions, HotkeyChord} from '@tanstack/react-hotkeys'
+import type {ToggleEvent} from 'react'
 
-import {fitViewToContent, fitViewToFrame, isLayerTransformable, redo, removeLayer, selectLayer, setFrame, undo, updateLayer} from './actions.ts'
-import {persistenceStore} from './autosave.ts'
-import {routeDroppedFiles} from './drop.ts'
-import {editable} from './editable.ts'
-import {generate} from './generation.ts'
-import {notifyError} from './notices.ts'
-import {editorStore, projectStore} from './state.ts'
-import {zoomBy} from './viewport.ts'
+import {defineAppHotkeys, getHotkeyManager, resolveHotkeys, useFormatForDisplay} from '@tanstack/react-hotkeys'
+import {useLayoutEffect, useState} from 'react'
 
-const toolKeys: Record<string, EditorState['tool']> = {
-  v: 'frame',
-  i: 'image',
-  m: 'mask',
+const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const
+// Extra bindings for the numpad when Num Lock is off and the browser reports navigation keys.
+const numpad = digits.map(digit => `[Numpad${digit}]` as const)
+const alternatives = (primary: HotkeyChord, ...alternates: Array<HotkeyChord>) => ({
+  default: primary,
+  alternates,
+})
+const group = (scope: string, title: string) => <T extends HotkeyChord | ReturnType<typeof alternatives>>(name: string, hotkey: T, options?: AppHotkeyChordOptions) => ({
+  hotkey,
+  scope,
+  meta: {
+    group: title,
+    name,
+  },
+  options,
+})
+const workspace = group('workspace', 'Workspace')
+const tools = group('workspace', 'Tools')
+const view = group('canvas', 'View')
+const canvas = group('canvas', 'Canvas')
+const collection = group('collection', 'Collection details')
+const menu = group('menu', 'Menus')
+
+export const shortcuts = defineAppHotkeys({
+  generate: workspace('Generate', 'Mod+Enter', {
+    ignoreInputs: false,
+    requireReset: true,
+  }),
+  undo: workspace('Undo', 'Mod+Z'),
+  redo: workspace('Redo', alternatives('Mod+Shift+Z', 'Mod+Y')),
+  help: workspace('Keyboard shortcuts', '?', {requireReset: true}),
+
+  frameTool: tools('Frame tool', 'V'),
+  imageTool: tools('Image tool', 'I'),
+  maskTool: tools('Edit the selected mask', 'M'),
+  deselect: tools('Deselect and return to Frame', 'Escape'),
+  deleteLayer: tools('Delete selected layer', alternatives('Delete', 'Backspace'), {requireReset: true}),
+
+  fitFrame: view('Show frame or generation area', 'F'),
+  fitContent: view('Show all artwork', 'Shift+F'),
+  zoomIn: view('Zoom in', alternatives('+', '=')),
+  zoomOut: view('Zoom out', '-'),
+  pan: view('Hold and drag to pan', 'Space'),
+
+  nudge: canvas('Nudge frame, image or mask', alternatives('ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown')),
+  nudgeFar: canvas('Nudge farther', alternatives('Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowUp', 'Shift+ArrowDown')),
+  canvasMenu: canvas('Open canvas menu', alternatives('Shift+F10', 'ContextMenu')),
+
+  previous: collection('Previous item', 'ArrowLeft'),
+  next: collection('Next item', 'ArrowRight'),
+  first: collection('Frame view or first revision', 'ArrowUp'),
+  last: collection('Last item', 'ArrowDown'),
+  compare: collection('Hold to preview an input (row or numpad)', alternatives(...digits, ...numpad)),
+
+  // The focused menu owns navigation locally, including when it sits inside collection details.
+  menuPrevious: menu('Previous action', 'ArrowUp'),
+  menuNext: menu('Next action', 'ArrowDown'),
+  menuFirst: menu('First action', 'Home'),
+  menuLast: menu('Last action', 'End'),
+  menuClose: menu('Close menu or dialog', 'Escape'),
+})
+
+export type Shortcut = typeof shortcuts[keyof typeof shortcuts]
+
+/** Overlay components stay mounted while closed. Only suspend the workspace for as long as the overlay is visible. */
+export const useExclusiveScope = (scope: string, open: boolean) => {
+  useLayoutEffect(() => {
+    if (open) {
+      return getHotkeyManager().activateScope(scope, {exclusive: true})
+    }
+  }, [scope, open])
 }
-const arrowSteps: Record<string, [x: number, y: number]> = {
-  ArrowLeft: [-1, 0],
-  ArrowRight: [1, 0],
-  ArrowUp: [0, -1],
-  ArrowDown: [0, 1],
-}
-const handleKeyDown = (event: KeyboardEvent) => {
-  if (!persistenceStore.state.hydrated) {
-    return
-  }
-  if (event.defaultPrevented || document.querySelector('dialog[open]') || document.querySelector('[role=menu]')) {
-    return
-  }
-  const modifier = event.ctrlKey || event.metaKey
-  if (modifier && event.key === 'Enter') {
-    // Monaco owns its own Ctrl+Enter action. Do not generate twice as the event bubbles.
-    if (event.target instanceof Element && event.target.closest('.monaco-editor')) {
-      return
-    }
-    event.preventDefault()
-    generate().catch(notifyError)
-    return
-  }
-  if (editable(event.target)) {
-    return
-  }
-  const key = event.key.toLowerCase()
-  if (modifier && key === 'z') {
-    event.preventDefault()
-    event.shiftKey ? redo() : undo()
-    return
-  }
-  if (modifier && key === 'y') {
-    event.preventDefault()
-    redo()
-    return
-  }
-  if (modifier || event.altKey) {
-    return
-  }
-  const state = editorStore.state
-  const layer = projectStore.state.layers.find(item => item.id === state.selectedLayerId)
-  if (Object.hasOwn(toolKeys, key)) {
-    if (key === 'm' && (!layer || projectStore.state.layers[0]?.id === layer.id)) {
-      return
-    }
-    event.preventDefault()
-    editorStore.set({tool: toolKeys[key]})
-    return
-  }
-  if (key === 'f') {
-    event.preventDefault()
-    event.shiftKey ? fitViewToContent() : fitViewToFrame()
-    return
-  }
-  if (event.key === '+' || event.key === '=') {
-    event.preventDefault()
-    zoomBy(1.25)
-    return
-  }
-  if (event.key === '-') {
-    event.preventDefault()
-    zoomBy(0.8)
-    return
-  }
-  if (event.key === 'Delete' || event.key === 'Backspace') {
-    if (layer) {
-      event.preventDefault()
-      removeLayer(layer.id)
-      editorStore.set({tool: 'frame'})
-    }
-    return
-  }
-  if (event.key === 'Escape') {
-    editorStore.set({tool: 'frame'})
-    selectLayer(null)
-    return
-  }
-  if (Object.hasOwn(arrowSteps, event.key)) {
-    event.preventDefault()
-    const step = (event.shiftKey ? 50 : 5) / state.view.scale
-    const x = arrowSteps[event.key][0] * step
-    const y = arrowSteps[event.key][1] * step
-    if (state.tool === 'image' && layer && isLayerTransformable(layer)) {
-      updateLayer(layer.id, {rect: {
-        ...layer.rect,
-        x: layer.rect.x + x,
-        y: layer.rect.y + y,
-      }}, {coalesceKey: `nudge:${layer.id}`})
-    } else if (state.tool === 'mask' && layer && projectStore.state.layers[0]?.id !== layer.id) {
-      updateLayer(layer.id, {
-        offsetX: (layer.offsetX ?? 0) + x / layer.rect.width,
-        offsetY: (layer.offsetY ?? 0) + y / layer.rect.height,
-      }, {coalesceKey: `mask-nudge:${layer.id}`})
-    } else if (projectStore.state.layers.length && state.frameEnabled) {
-      // An empty canvas has nothing to frame, so the frame stays put. A switched-off frame is not moved either.
-      setFrame({
-        ...state.frame,
-        x: state.frame.x + x,
-        y: state.frame.y + y,
-      })
-    }
+
+/** Native overlays can be reopened before the browser delivers the previous close event. */
+export const useNativeOverlay = (scope: string) => {
+  const [open, setOpen] = useState(false)
+  useExclusiveScope(scope, open)
+  const onBeforeToggle = (event: ToggleEvent<HTMLElement>) => setOpen(event.newState === 'open')
+  return {
+    open,
+    onBeforeToggle,
   }
 }
-const handlePaste = (event: ClipboardEvent) => {
-  const files = [...event.clipboardData?.files ?? []].filter(file => file.type.startsWith('image/'))
-  if (!files.length) {
-    return
-  }
-  event.preventDefault()
-  const editor = document.activeElement?.closest('[data-drop-target="editor"]')
-  routeDroppedFiles(files, editor ? 'editor' : 'canvas').catch(notifyError)
+
+const keyLabels = {
+  Enter: 'Enter',
+  Space: 'Space',
+  Backspace: 'Backspace',
+  Delete: 'Delete',
+  ContextMenu: 'Menu',
+  '-': '−',
 }
-export const installShortcuts = () => {
-  addEventListener('keydown', handleKeyDown)
-  addEventListener('paste', handlePaste)
-  return () => {
-    removeEventListener('keydown', handleKeyDown)
-    removeEventListener('paste', handlePaste)
+
+/** Use the primary binding in compact hints and show the alternatives in the overview. */
+export const useShortcutLabels = () => {
+  const format = useFormatForDisplay()
+  const label = (shortcut: Shortcut) => format(shortcut.defaultHotkey, {keyLabels})
+  const bindings = (shortcut: Shortcut) => {
+    if (shortcut === shortcuts.compare) {
+      return [`${digits[0]}–${digits.at(-1)}`]
+    }
+    if (shortcut === shortcuts.nudge || shortcut === shortcuts.nudgeFar) {
+      return [format(shortcut.defaultHotkey, {keyLabels: {ArrowLeft: 'Arrows'}})]
+    }
+    return resolveHotkeys(shortcut.defaultHotkey).map(binding => format(binding, {keyLabels}))
+  }
+  return {
+    label,
+    bindings,
+    format,
   }
 }

@@ -1,6 +1,7 @@
 import type {Ingredient} from '#src/lib/state.ts'
 import type {MonacoApi, MonacoOptions} from 'monacozen'
 
+import {matchesKeyboardEvent} from '@tanstack/react-hotkeys'
 import Monacozen from 'monacozen'
 import {useEffect, useRef, useState} from 'react'
 
@@ -10,6 +11,7 @@ import {generate} from '#src/lib/generation.ts'
 import {notifyError} from '#src/lib/notices.ts'
 import {findReferences} from '#src/lib/prompt.ts'
 import {insertIntoPrompt, padInsertion, registerPromptInserter} from '#src/lib/promptEditor.ts'
+import {shortcuts} from '#src/lib/shortcuts.ts'
 import {editorStore, projectStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
 import {useDarkMode} from '#src/lib/useDarkMode.ts'
@@ -339,7 +341,15 @@ const PromptEditor = () => {
     registerPromptInserter((text, client) => insertAt(editor, monaco, text, client ? editor.getTargetAtClientPoint(client.x, client.y)?.position ?? undefined : undefined))
     updateDecorations()
   }
-  return <div className={css.container} data-testid='prompt-editor' ref={containerRef}>
+  return <div
+    className={css.container} data-testid='prompt-editor' ref={containerRef} onKeyDownCapture={event => {
+      // Monaco handles its own binding before the workspace sees it. A held key must not buy more shots.
+      if (event.repeat && matchesKeyboardEvent(event.nativeEvent, shortcuts.generate.defaultHotkey)) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }}
+  >
     <Monacozen
       aria-label='Prompt'
       dark={dark}

@@ -1,9 +1,9 @@
-import type {CollectionStep} from '#src/lib/collectionDialog.ts'
 import type {Ingredient, IngredientEvidence} from '#src/lib/state.ts'
 import type {CSSProperties, ReactNode} from 'react'
 
+import {matchesKeyboardEvent, normalizeKeyName, useHeldKeys, useHotkey, useHotkeys} from '@tanstack/react-hotkeys'
 import {Check, Copy, X} from 'lucide-react'
-import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 
 import BackdropPicker from '#component/BackdropPicker'
 import CollectionMenu from '#component/CollectionMenu'
@@ -21,6 +21,7 @@ import {describeModel} from '#src/lib/models/index.ts'
 import {notifyError} from '#src/lib/notices.ts'
 import {flipTitles, rotationTitles} from '#src/lib/orientation.ts'
 import {findRevisionIngredient, getRevisionIndex, getRevisions} from '#src/lib/revisions.ts'
+import {shortcuts, useExclusiveScope} from '#src/lib/shortcuts.ts'
 import {editorStore, projectStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
 import {useAsset} from '#src/lib/useAsset.ts'
@@ -29,13 +30,11 @@ import {useTransparency} from '#src/lib/useTransparency.ts'
 
 import css from './style.module.sass'
 
-/** Left and right go through the tiles, up jumps to the frame view and down to the last item. Opened for the revisions of a layer, they only go through those. */
-const collectionSteps: Record<string, CollectionStep> = {
-  ArrowLeft: 'previous',
-  ArrowRight: 'next',
-  ArrowUp: 'first',
-  ArrowDown: 'last',
-}
+const steps = ['previous', 'next', 'first', 'last'] as const
+const navigation = steps.map(step => ({
+  hotkey: shortcuts[step],
+  callback: () => stepCollectionDialog(step),
+}))
 const mediaTypeTitles: Record<string, string> = {
   'image/jpeg': 'JPEG',
   'image/png': 'PNG',
@@ -76,11 +75,12 @@ export default function CollectionDialog() {
   const ingredient = useStore(projectStore, state => (index ? state.ingredients.find(item => item.index === index) : undefined))
   // An item removed while its details are open leaves nothing to show.
   const open = index === 0 || Boolean(ingredient)
-  const inputs = useMemo(() => {
-    const {canvasAssetId, referenceAssetIds = []} = ingredient?.evidence ?? {}
-    return canvasAssetId ? [canvasAssetId, ...referenceAssetIds] : referenceAssetIds
-  }, [ingredient])
-  const preview = useDialogKeys(open, inputs)
+  // The focused control can vanish with the previous tile, so scope navigation independently of focus.
+  useExclusiveScope('collection', open)
+  useHotkeys(open ? navigation : [], {
+    ignoreInputs: false,
+    ignoreDefaultPrevented: true,
+  })
   useEffect(() => {
     if (index !== null && !open) {
       closeCollectionDialog()
@@ -110,63 +110,62 @@ export default function CollectionDialog() {
       if (event.target === event.currentTarget) {
         closeCollectionDialog()
       }
-    }} onClose={closeCollectionDialog}
+    }} onClose={closeCollectionDialog} onKeyDown={event => {
+      // The action menu yields left and right to the dialog, but its dropdowns keep all their keys.
+      if (editable(event.target)) {
+        event.stopPropagation()
+      }
+    }}
   >
     {open && index !== null && <>
-      {ingredient ? <IngredientDetails ingredient={ingredient} inputs={inputs} preview={preview} /> : <FrameDetails />}
+      {ingredient ? <IngredientDetails key={ingredient.id} ingredient={ingredient} /> : <FrameDetails />}
       <IconButton className={css.close} aria-label='Close details' icon={X} size={18} title='Close · Esc' onClick={closeCollectionDialog} />
     </>}
   </dialog>
 }
 
-/** Listen on the window so the keys keep working when a focused control vanishes with the previous tile. */
-function useDialogKeys(open: boolean, inputs: ReadonlyArray<string>) {
-  const [preview, setPreview] = useState<number>()
-  useLayoutEffect(() => {
-    if (!open) {
+/** Only presses accepted for this tile can preview an input. TanStack owns releases and focus loss. */
+function useInputPreview(inputs: ReadonlyArray<string>) {
+  const held = useHeldKeys()
+  const [accepted, setAccepted] = useState<Array<{
+    key: string
+    position: number
+  }>>([])
+  const stack = accepted.filter(entry => held.includes(entry.key))
+  if (stack.length !== accepted.length) {
+    setAccepted(stack)
+  }
+  useHotkey(shortcuts.compare, (event, context) => {
+    if (context.kind !== 'chord') {
       return
     }
-    // Track physical keys separately so releasing one reveals the last input still held.
-    const held = new Map<string, number>
-    const down = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || editable(event.target)) {
-        return
-      }
-      // Numpad keys can report navigation keys with Num Lock off.
-      const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1] ?? event.key
-      const position = Number(digit)
-      const id = inputs[position - 1]
-      if (id && assets.has(id)) {
+    const position = Number(context.parsedChord.key ?? context.parsedChord.code.at(-1))
+    const id = inputs[position - 1]
+    if (!id || !assets.has(id)) {
+      // With Num Lock off an unused numpad key still navigates, just like its arrow.
+      const arrow = navigation.find(({hotkey}) => matchesKeyboardEvent(event, hotkey.defaultHotkey))
+      if (arrow) {
         event.preventDefault()
-        if (!event.repeat) {
-          held.set(event.code || event.key, position)
-          setPreview(position)
-        }
-      } else if (Object.hasOwn(collectionSteps, event.key)) {
-        event.preventDefault()
-        stepCollectionDialog(collectionSteps[event.key])
+        arrow.callback()
       }
+      return
     }
-    const up = (event: KeyboardEvent) => {
-      if (held.delete(event.code || event.key)) {
-        setPreview(held.values().toArray().at(-1))
-      }
+    event.preventDefault()
+    if (!event.repeat) {
+      const key = normalizeKeyName(event.key)
+      setAccepted(current => (current.some(entry => entry.key === key) ? current : [...current, {
+        key,
+        position,
+      }]))
     }
-    const clear = () => {
-      held.clear()
-      setPreview(undefined)
-    }
-    addEventListener('keydown', down)
-    addEventListener('keyup', up)
-    addEventListener('blur', clear)
-    return () => {
-      removeEventListener('keydown', down)
-      removeEventListener('keyup', up)
-      removeEventListener('blur', clear)
-      clear()
-    }
-  }, [open, inputs])
-  return preview
+  }, {
+    enabled: inputs.length > 0,
+    preventDefault: false,
+    stopPropagation: false,
+    ignoreInputs: false,
+    ignoreDefaultPrevented: true,
+  })
+  return stack.at(-1)?.position
 }
 /** the picture as large as the dialog allows, keeping its aspect ratio, on the chosen backdrop; a transparent picture offers the backdrops below it */
 function Picture({aspect, children, transparent}: {
@@ -201,7 +200,10 @@ function Title({index, kind, children}: {
 }) {
   return <h2 className={css.title}><CollectionNumber index={index} kind={kind} /><span>{children}</span></h2>
 }
-function IngredientDetails({ingredient, inputs, preview}: InputPreview & {ingredient: Ingredient}) {
+function IngredientDetails({ingredient}: {ingredient: Ingredient}) {
+  const {canvasAssetId, referenceAssetIds = []} = ingredient.evidence ?? {}
+  const inputs = canvasAssetId ? [canvasAssetId, ...referenceAssetIds] : referenceAssetIds
+  const preview = useInputPreview(inputs)
   const asset = useAsset(ingredient.assetId)
   const input = useAsset(preview ? inputs[preview - 1] : undefined)
   const picture = input ?? asset

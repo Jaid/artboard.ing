@@ -8,6 +8,7 @@ import {useEffect, useRef} from 'react'
 import IconButton from '#component/IconButton'
 import {closeExportDialog, copyImage, describeExportFormat, exportDialogStore, exportImage, exportIngredient, getExportFormats, getExportPlan, getExportRegion} from '#src/lib/exporting.ts'
 import {getErrorMessage} from '#src/lib/notices.ts'
+import {useExclusiveScope} from '#src/lib/shortcuts.ts'
 import {editorStore, projectStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
 import {useAsset} from '#src/lib/useAsset.ts'
@@ -23,6 +24,7 @@ export default function ExportDialog() {
   const ingredient = useStore(projectStore, state => (index ? state.ingredients.find(item => item.index === index) : undefined))
   // An item removed while its export is open leaves nothing to export.
   const shown = open && (index === 0 || Boolean(ingredient))
+  useExclusiveScope('export', shown)
   useEffect(() => {
     if (open && !shown) {
       closeExportDialog()

@@ -6,6 +6,7 @@ import {useId, useRef} from 'react'
 import {setRatio} from '#src/lib/actions.ts'
 import {getModel} from '#src/lib/models/index.ts'
 import {parseRatio, sortRatios} from '#src/lib/ratio.ts'
+import {useNativeOverlay} from '#src/lib/shortcuts.ts'
 import {editorStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
 
@@ -37,6 +38,7 @@ const RatioPicker = () => {
   const id = useId()
   const popoverId = `ratio-${id}`
   const popover = useRef<HTMLDivElement>(null)
+  const {onBeforeToggle} = useNativeOverlay('ratio')
   const ratio = useStore(editorStore, state => state.ratio)
   const modelId = useStore(editorStore, state => state.modelId)
   const ratios = sortRatios(getModel(modelId).aspectRatios)
@@ -49,7 +51,7 @@ const RatioPicker = () => {
       <RatioShape ratio={ratio} />
       <span>{ratio}</span>
     </button>
-    <div id={popoverId} className={css.popover} popover='auto' style={{positionAnchor: `--${popoverId}`}} ref={popover}>
+    <div id={popoverId} className={css.popover} popover='auto' style={{positionAnchor: `--${popoverId}`}} ref={popover} onBeforeToggle={onBeforeToggle}>
       <div className={css.grid}>
         {ratios.map(entry => <button key={entry} className={clsx(css.option, entry === ratio && css.selected)} aria-pressed={entry === ratio} type='button' onClick={() => choose(entry)}>
           <RatioShape ratio={entry} size={22} />

@@ -10,6 +10,7 @@ import {pickImageFiles} from '#src/lib/filePicker.ts'
 import {reroll} from '#src/lib/generation.ts'
 import {getLayerBounds} from '#src/lib/layerGeometry.ts'
 import {insertIntoPrompt} from '#src/lib/promptEditor.ts'
+import {shortcuts, useExclusiveScope, useShortcutLabels} from '#src/lib/shortcuts.ts'
 import {editorStore, projectStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
 import {zoomBy} from '#src/lib/viewport.ts'
@@ -26,6 +27,8 @@ const getTransformLabel = (layer: Layer) => {
 const button = (label: string, action: () => unknown, disabled = false) => <MenuItem disabled={disabled} onSelect={action}>{label}</MenuItem>
 export default function ContextMenu() {
   const menu = useStore(contextMenuStore)
+  useExclusiveScope('contextMenu', menu.open)
+  const {label} = useShortcutLabels()
   const ref = useRef<HTMLDivElement>(null)
   const layer = useStore(projectStore, state => state.layers.find(item => item.id === menu.layerId))
   const collectionItemExists = useStore(projectStore, state => state.ingredients.some(item => item.index === menu.collectionIndex))
@@ -104,10 +107,10 @@ export default function ContextMenu() {
         frameEnabled: true,
       })
     })}
-    {button(editorStore.state.frameEnabled ? 'Show the frame · F' : 'Show the generation area · F', fitViewToFrame)}
-    {button('Show all artwork · Shift+F', fitViewToContent)}
-    {button('Zoom in · +', () => zoomBy(1.25))}
-    {button('Zoom out · −', () => zoomBy(0.8))}
+    {button(`${editorStore.state.frameEnabled ? 'Show the frame' : 'Show the generation area'} · ${label(shortcuts.fitFrame)}`, fitViewToFrame)}
+    {button(`Show all artwork · ${label(shortcuts.fitContent)}`, fitViewToContent)}
+    {button(`Zoom in · ${label(shortcuts.zoomIn)}`, () => zoomBy(1.25))}
+    {button(`Zoom out · ${label(shortcuts.zoomOut)}`, () => zoomBy(0.8))}
     <hr />
     {button('Import images to canvas…', async () => importLayers(await pickImageFiles(), menu.world ?? undefined))}
     {button('Add images to collection…', async () => {
@@ -120,7 +123,7 @@ export default function ContextMenu() {
       insertIntoPrompt(`![${ingredient.index}]`)
     }, !projectStore.state.layers.some(item => item.visible))}
     <hr />
-    {button('Undo · Ctrl+Z', undo, !projectStore.meta.state.canUndo)}
-    {button('Redo · Ctrl+Shift+Z', redo, !projectStore.meta.state.canRedo)}
+    {button(`Undo · ${label(shortcuts.undo)}`, undo, !projectStore.meta.state.canUndo)}
+    {button(`Redo · ${label(shortcuts.redo)}`, redo, !projectStore.meta.state.canRedo)}
   </Menu>
 }

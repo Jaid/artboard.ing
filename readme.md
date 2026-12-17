@@ -201,20 +201,23 @@ The model ID is sent without its vendor prefix. Gemini models use `/chat/complet
 
 ## Keyboard controls
 
+Press **?** outside a text field or click the keyboard button beside the color scheme to see the shortcuts for your platform. The prompt keeps its own editing history. Holding the Generate shortcut starts just one batch of shots per press.
+
 | Action | Shortcut |
 | --- | --- |
 | Generate | Ctrl+Enter / Cmd+Enter |
-| Undo / redo | Ctrl+Z / Ctrl+Shift+Z; Cmd equivalents |
+| Undo / redo | Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y; Cmd equivalents |
 | Frame / Image / Mask tool | V / I / M |
 | Show frame (or generation area while the frame is off) / all artwork | F / Shift+F |
 | Pan | Space+drag or middle-button drag |
-| Zoom | Wheel; + / − |
+| Zoom | Wheel; + or = / − |
 | Pan with wheel | Shift+wheel, or horizontal trackpad scrolling |
 | Nudge active frame, image or mask | Arrow keys; Shift for larger steps |
 | Disable magnetic snapping | Hold Shift during a frame/image move |
 | Delete selection | Delete / Backspace outside text fields |
-| Exit mask mode | Escape |
-| Context-menu keyboard navigation | Arrow keys, Home, End, Escape |
+| Deselect and return to the Frame tool | Escape |
+| Open the focused canvas’s context menu | Shift+F10 or the Menu key |
+| Context-menu keyboard navigation | ↑, ↓, Home, End, Escape |
 | Collection details: previous / next item, frame view `![0]`, last item | ← / → (wrapping around), ↑, ↓ |
 | Collection details: compare a generation with a captured input | Hold the input’s number (1–9, number row or numpad). Release to show the result again. |
 

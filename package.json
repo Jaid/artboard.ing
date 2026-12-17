@@ -51,7 +51,8 @@
     "react-resizable-panels": "4.24.1",
     "read-permalink": "0.4.0",
     "@ai-sdk/provider": "4.0.39",
-    "@lobehub/icons-static-svg": "1.106.0"
+    "@lobehub/icons-static-svg": "1.106.0",
+    "@tanstack/react-hotkeys": "1.0.0"
   },
   "devDependencies": {
     "eslint": "10.15.0",

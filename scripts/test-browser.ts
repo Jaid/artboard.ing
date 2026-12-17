@@ -206,7 +206,7 @@ async function check(name: string, action: () => Promise<void>) {
     throw new Error(name, {cause: error})
   }
 }
-const chord = async (key: 'a' | 'Enter' | 'z', shift = false) => {
+const chord = async (key: 'a' | 'z', shift = false) => {
   await page.keyboard.down('Control')
   if (shift) {
     await page.keyboard.down('Shift')
@@ -215,6 +215,14 @@ const chord = async (key: 'a' | 'Enter' | 'z', shift = false) => {
   if (shift) {
     await page.keyboard.up('Shift')
   }
+  await page.keyboard.up('Control')
+}
+/** A held key sends repeated keydowns, not a series of separate requests. */
+const holdGenerate = async () => {
+  await page.keyboard.down('Control')
+  await page.keyboard.down('Enter')
+  await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
   await page.keyboard.up('Control')
 }
 /** Opens the canvas context menu and answers the native file dialog its item opens. */
@@ -343,6 +351,56 @@ try {
     assert.ok(layout.frameWidth > 100)
     assert.ok(Math.abs(layout.frameWidth - layout.frameHeight) < 1)
     assert.ok(layout.canvasRight <= layout.dockLeft + 1)
+  })
+  await check('The shortcut overview, menus and popovers leave the canvas alone; buttons keep Space', async () => {
+    const overview = 'dialog[aria-label="Keyboard shortcuts"][open]'
+    const trigger = 'button[aria-label="Keyboard shortcuts"]'
+    const tool = () => page.evaluate(() => globalThis.artboarding!.editorStore.state.tool)
+    const cursor = () => page.$eval('[data-viewport]', node => (node as HTMLElement).style.cursor)
+    assert.equal(await page.$eval('[data-testid="generate"]', node => node.getAttribute('aria-keyshortcuts')), 'Control+Enter')
+    await page.focus('[data-viewport]')
+    await page.keyboard.press('i')
+    assert.equal(await tool(), 'image')
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('Slash')
+    await page.keyboard.up('Shift')
+    await page.waitForSelector(overview)
+    const labels = await page.$$eval(`${overview} kbd`, nodes => nodes.map(node => node.textContent))
+    for (const label of ['Ctrl+Enter', 'Ctrl+Shift+Z', 'Ctrl+Y', 'Shift+F', '1–9']) {
+      assert.ok(labels.includes(label), `Missing shortcut: ${label}`)
+    }
+    await page.keyboard.press('v')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector(overview, {hidden: true})
+    assert.equal(await tool(), 'image')
+    await page.focus(trigger)
+    await page.keyboard.press('Space')
+    await page.waitForSelector(overview)
+    await page.click('[aria-label="Close shortcuts"]')
+    await page.waitForSelector(overview, {hidden: true})
+    await page.click('[title="Frame aspect ratio"]')
+    await page.waitForSelector('[popover="auto"]:popover-open')
+    await page.keyboard.press('v')
+    await page.keyboard.press('Escape')
+    assert.equal(await page.$('[popover="auto"]:popover-open'), null)
+    assert.equal(await tool(), 'image')
+    await page.focus('[data-viewport]')
+    await page.keyboard.down('Space')
+    await settle()
+    assert.equal(await cursor(), 'grab')
+    await page.keyboard.up('Space')
+    await settle()
+    assert.notEqual(await cursor(), 'grab')
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('F10')
+    await page.keyboard.up('Shift')
+    await page.waitForSelector('[role="menu"]')
+    await page.keyboard.press('v')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('[role="menu"]', {hidden: true})
+    assert.equal(await tool(), 'image')
+    await page.keyboard.press('v')
+    assert.equal(await tool(), 'frame')
   })
   await check('An empty canvas keeps the frame in place and unscalable and pans instead', async () => {
     await settle()
@@ -1026,7 +1084,7 @@ try {
     }, setup)
     assert.equal(await page.evaluate(() => globalThis.artboarding!.projectStore.state.layers.every(layer => layer.visible)), true)
   })
-  await check('One Ctrl+Enter produces one Image API call and a locked generated layer', async () => {
+  await check('Holding Ctrl+Enter in Monaco produces one Image API call and a locked generated layer', async () => {
     await page.evaluate(() => {
       const h = globalThis.artboarding!
       h.actions.fitFrameToContent()
@@ -1036,7 +1094,7 @@ try {
     const editor = (await (await page.$('.monaco-editor'))!.boundingBox())!
     await page.mouse.click(editor.x + 55, editor.y + 22)
     const count = requests.length
-    await chord('Enter')
+    await holdGenerate()
     await page.waitForFunction(() => globalThis.artboarding?.projectStore.state.layers.length === 3)
     assert.equal(requests.length, count + 1)
     assert.equal(requests.at(-1)!.input_references.length, 2)
@@ -1129,7 +1187,8 @@ try {
     await page.waitForSelector('[data-testid="content-region"]')
     const count = requests.length
     const layerCount = await page.evaluate(() => globalThis.artboarding!.projectStore.state.layers.length)
-    await page.click('[data-testid="generate"]')
+    await page.focus('[data-viewport]')
+    await holdGenerate()
     await page.waitForFunction(previous => globalThis.artboarding!.editorStore.state.jobs.length === 0 && globalThis.artboarding!.projectStore.state.layers.length > previous, {}, layerCount)
     assert.equal(requests.length, count + 1)
     const spanned = await page.evaluate(() => {

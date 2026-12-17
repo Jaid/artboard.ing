@@ -3,6 +3,7 @@ import type {Corner, FrameEdge, SnapGuides, SnapTargets} from '#src/lib/interact
 import type {EditorState, Layer, View} from '#src/lib/state.ts'
 import type {DragEvent as ReactDragEvent, PointerEvent as ReactPointerEvent} from 'react'
 
+import {useFormatForAria, useHotkey, useKeyHold} from '@tanstack/react-hotkeys'
 import clsx from 'clsx'
 import {useEffect, useRef, useState} from 'react'
 
@@ -12,7 +13,6 @@ import {getDroppedIngredient, isIngredientDrag} from '#src/lib/collectionDrag.ts
 import {useHoveredCollectionAssetId} from '#src/lib/collectionHover.ts'
 import {findLayerAt, renderRegion} from '#src/lib/composite.ts'
 import {openContextMenu} from '#src/lib/contextMenu.ts'
-import {editable} from '#src/lib/editable.ts'
 import {getContentRegion} from '#src/lib/generationRegion.ts'
 import {rectCenter, rectContains, rectFromCenter} from '#src/lib/geometry.ts'
 import {corners, getSnapTargets, moveRectWithSnapping, resizeFrameFromEdge, resizeRectFromCorner} from '#src/lib/interaction.ts'
@@ -21,6 +21,7 @@ import {getFeatherCore, getMaskMetrics} from '#src/lib/mask.ts'
 import {getModel} from '#src/lib/models/index.ts'
 import {getErrorMessage, notify} from '#src/lib/notices.ts'
 import {getAssetOccurrences} from '#src/lib/revisions.ts'
+import {shortcuts} from '#src/lib/shortcuts.ts'
 import {editorStore, projectStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
 import {screenToWorld, setViewportSize, worldToScreen, zoomView} from '#src/lib/viewport.ts'
@@ -78,6 +79,21 @@ export default function Viewport() {
   const [dragKind, setDragKind] = useState<DragKind | null>(null)
   const [guides, setGuides] = useState<SnapGuides>({})
   const [space, setSpace] = useState(false)
+  const spaceHeld = useKeyHold('Space')
+  const aria = useFormatForAria()
+  // Only an accepted press starts panning. A release anywhere, a blur or a hidden tab ends it.
+  useHotkey(shortcuts.pan, event => {
+    if (!event.repeat) {
+      setSpace(true)
+    }
+  })
+  if (space && !spaceHeld) {
+    setSpace(false)
+  }
+  useHotkey(shortcuts.canvasMenu, () => {
+    const box = ref.current!.getBoundingClientRect()
+    openContextMenu(box.left + box.width / 2, box.top + box.height / 2, editorStore.state.selectedLayerId)
+  }, {target: ref})
   const [frameTouched, setFrameTouched] = useState(false)
   const renderError = useRef('')
   useEffect(() => {
@@ -161,30 +177,14 @@ export default function Viewport() {
       }
     }
     element.addEventListener('wheel', wheel, {passive: false})
-    const down = (event: KeyboardEvent) => {
-      if (event.code === 'Space' && !editable(event.target)) {
-        event.preventDefault()
-        setSpace(true)
-      }
-    }
-    const up = (event: KeyboardEvent) => {
-      if (event.code === 'Space') {
-        setSpace(false)
-      }
-    }
     const blur = () => {
-      setSpace(false)
       drag.current = null
       setDragKind(null)
       setGuides({})
     }
-    addEventListener('keydown', down)
-    addEventListener('keyup', up)
     addEventListener('blur', blur)
     return () => {
       element.removeEventListener('wheel', wheel)
-      removeEventListener('keydown', down)
-      removeEventListener('keyup', up)
       removeEventListener('blur', blur)
     }
   }, [])
@@ -445,7 +445,7 @@ export default function Viewport() {
   const frameLocked = !layers.length
   const handles = tool === 'frame' && !frameLocked && (frameTouched || Boolean(dragKind?.startsWith('frame')))
   return <div
-    className={clsx(css.viewport, dragKind && css.dragging)} aria-label='Canvas' data-testid='viewport' data-tool={tool} data-viewport role='application' style={{
+    className={clsx(css.viewport, dragKind && css.dragging)} aria-keyshortcuts={aria(shortcuts.canvasMenu.hotkey)} aria-label='Canvas' data-testid='viewport' data-tool={tool} data-viewport role='application' style={{
       cursor: getCursor(dragKind, space, tool),
       backgroundSize: `${grid}px ${grid}px`,
       backgroundPosition: `${view.x}px ${view.y}px`,
@@ -471,13 +471,7 @@ export default function Viewport() {
         event.stopPropagation()
         event.dataTransfer.dropEffect = 'copy'
       }
-    }} onDrop={dropIngredient} onKeyDown={event => {
-      if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') {
-        event.preventDefault()
-        const box = ref.current!.getBoundingClientRect()
-        openContextMenu(box.left + box.width / 2, box.top + box.height / 2, selectedLayerId)
-      }
-    }} onPointerCancel={end}
+    }} onDrop={dropIngredient} onPointerCancel={end}
     onPointerDown={onDown}
     onPointerLeave={() => {
       if (!drag.current) {

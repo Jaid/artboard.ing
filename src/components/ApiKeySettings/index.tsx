@@ -4,6 +4,7 @@ import {useEffect, useId, useRef, useState} from 'react'
 
 import {apiKeyStore, hasApiKey, keyless, setApiKey} from '#src/lib/apiKey.ts'
 import {getOpenRouterHostTitle} from '#src/lib/openRouterAccess.ts'
+import {useNativeOverlay} from '#src/lib/shortcuts.ts'
 import {useStore} from '#src/lib/store/index.ts'
 import queryParameters from '#src/queryParameters.ts'
 
@@ -25,6 +26,7 @@ const ApiKeySettings = () => {
   const [draft, setDraft] = useState(key)
   const popoverRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const {onBeforeToggle} = useNativeOverlay('apiKey')
   const configured = hasApiKey()
   useEffect(() => {
     if (requested) {
@@ -49,7 +51,7 @@ const ApiKeySettings = () => {
       <span>{getLabel(key)}</span>
     </button>
     <div
-      id={popoverId} className={css.popover} popover='auto' style={{positionAnchor: `--${popoverId}`}} ref={popoverRef} onToggle={event => {
+      id={popoverId} className={css.popover} popover='auto' style={{positionAnchor: `--${popoverId}`}} ref={popoverRef} onBeforeToggle={onBeforeToggle} onToggle={event => {
         if (event.newState === 'open') {
           setDraft(apiKeyStore.state.key)
         }

@@ -1,3 +1,4 @@
+import {useFormatForAria} from '@tanstack/react-hotkeys'
 import clsx from 'clsx'
 import {Frame, Sparkles} from 'lucide-react'
 
@@ -14,6 +15,7 @@ import {generate, maxConcurrentGenerations} from '#src/lib/generation.ts'
 import {generationModeTitles} from '#src/lib/generationRegion.ts'
 import {catalogStore, getModel, models} from '#src/lib/models/index.ts'
 import {notifyError} from '#src/lib/notices.ts'
+import {shortcuts, useShortcutLabels} from '#src/lib/shortcuts.ts'
 import {shotCounts} from '#src/lib/shots.ts'
 import {editorStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
@@ -42,6 +44,8 @@ const getSaveState = (storage: typeof persistenceStore.state) => {
 export default function PromptPanel() {
   const editor = useStore(editorStore)
   const storage = useStore(persistenceStore)
+  const {label} = useShortcutLabels()
+  const aria = useFormatForAria()
   const catalog = useStore(catalogStore)
   const updatedAt = new Date(catalog.updatedAt)
   const model = getModel(editor.modelId)
@@ -66,7 +70,7 @@ export default function PromptPanel() {
           ...event.currentTarget.checked && !editorStore.state.prompt.trim() ? {prompt: 'A moonlit mountain observatory above a sea of clouds'} : {},
         })}
       />Demo mode <span>no credits</span></label></div>
-      <div className={css.generateRow}>{editor.sessionCost > 0 ? <span className={css.meta} title='Actual reported OpenRouter cost for this browser session'>$ {editor.sessionCost.toFixed(4)}</span> : editor.demoMode && <span className={css.meta}>Procedural preview · not AI</span>}<IconButton className={css.frameToggle} active={editor.frameEnabled} data-testid='frame-toggle' icon={Frame} size={17} title={editor.frameEnabled ? 'Frame on · generations use the frame. Click to span all canvas content instead.' : 'Frame off · generations span all canvas content. Click to use the frame.'} onClick={() => setFrameEnabled(!editor.frameEnabled)} /><select className={clsx(css.select, css.shots)} aria-label='Shots' data-testid='shots-select' title={'Shots · images per generation and per reroll\nThey run at the same time and land in one layer as alternatives.'} value={editor.shots} onChange={event => setShots(Number(event.currentTarget.value))}>{shotCounts.map(count => <option key={count} value={count}>{count}×</option>)}</select><button className={css.generate} data-mode={mode} data-testid='generate' disabled={!storage.hydrated || running >= maxConcurrentGenerations} title='Ctrl+Enter' type='button' onBlur={() => charged(false)} onClick={() => void generate().catch(notifyError)} onFocus={() => charged(true)} onPointerEnter={() => charged(true)} onPointerLeave={() => charged(false)}><Sparkles aria-hidden size={16} /><span className={css.generateLabel} data-reserve-a={`${widestTitle}${editor.demoMode ? ' demo' : ''}`} data-reserve-b={`${secondWidestTitle}${editor.demoMode ? ' demo' : ''}`}><span>{generationModeTitles[mode]}{editor.demoMode && ' demo'}</span></span>{running > 0 && <span className={css.badge}>{running}</span>}</button></div>
+      <div className={css.generateRow}>{editor.sessionCost > 0 ? <span className={css.meta} title='Actual reported OpenRouter cost for this browser session'>$ {editor.sessionCost.toFixed(4)}</span> : editor.demoMode && <span className={css.meta}>Procedural preview · not AI</span>}<IconButton className={css.frameToggle} active={editor.frameEnabled} data-testid='frame-toggle' icon={Frame} size={17} title={editor.frameEnabled ? 'Frame on · generations use the frame. Click to span all canvas content instead.' : 'Frame off · generations span all canvas content. Click to use the frame.'} onClick={() => setFrameEnabled(!editor.frameEnabled)} /><select className={clsx(css.select, css.shots)} aria-label='Shots' data-testid='shots-select' title={'Shots · images per generation and per reroll\nThey run at the same time and land in one layer as alternatives.'} value={editor.shots} onChange={event => setShots(Number(event.currentTarget.value))}>{shotCounts.map(count => <option key={count} value={count}>{count}×</option>)}</select><button className={css.generate} aria-keyshortcuts={aria(shortcuts.generate.hotkey)} data-mode={mode} data-testid='generate' disabled={!storage.hydrated || running >= maxConcurrentGenerations} title={label(shortcuts.generate)} type='button' onBlur={() => charged(false)} onClick={() => void generate().catch(notifyError)} onFocus={() => charged(true)} onPointerEnter={() => charged(true)} onPointerLeave={() => charged(false)}><Sparkles aria-hidden size={16} /><span className={css.generateLabel} data-reserve-a={`${widestTitle}${editor.demoMode ? ' demo' : ''}`} data-reserve-b={`${secondWidestTitle}${editor.demoMode ? ' demo' : ''}`}><span>{generationModeTitles[mode]}{editor.demoMode && ' demo'}</span></span>{running > 0 && <span className={css.badge}>{running}</span>}</button></div>
     </footer>
   </div>
 }

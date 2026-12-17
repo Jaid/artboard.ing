@@ -3,15 +3,18 @@ import type {ComponentType} from 'react'
 
 import {afterEach, describe, expect, jest, mock, test} from 'bun:test'
 
+import {findAppHotkeyConflicts} from '@tanstack/react-hotkeys'
 import {act, cleanup, fireEvent, render} from '@testing-library/react'
 import {createElement} from 'react'
 
 import {setRatio} from '#src/lib/actions.ts'
+import {persistenceStore} from '#src/lib/autosave.ts'
 import {backdropPresets, backdropStore, defaultBackdrop} from '#src/lib/backdrop.ts'
 import {closeCollectionDialog, collectionDialogStore, openCollectionDialog} from '#src/lib/collectionDialog.ts'
 import {closeContextMenu, contextMenuStore, openCollectionMenu, openContextMenu} from '#src/lib/contextMenu.ts'
 import {closeExportDialog, exportDialogStore, openExportDialog} from '#src/lib/exporting.ts'
 import {getModel, models} from '#src/lib/models/index.ts'
+import {shortcuts} from '#src/lib/shortcuts.ts'
 import {createInitialEditorState, defaultGeneratedMask, editorStore, projectStore} from '#src/lib/state.ts'
 
 import {createEvidence, createIngredient, createLayer, createRect, loadAsset, resetProject} from './lib/fixtures.ts'
@@ -97,11 +100,86 @@ afterEach(() => {
   })
 })
 describe('App', () => {
+  test('shortcuts that can be active together do not collide on any platform', () => {
+    // The canvas and workspace are active together; collection details are exclusive.
+    const active = Object.values(shortcuts).map(shortcut => [shortcut.id, {
+      hotkey: shortcut.hotkey,
+      scope: shortcut.scope === 'canvas' ? 'workspace' : shortcut.scope,
+    }] as const)
+    expect(findAppHotkeyConflicts(Object.fromEntries(active))).toEqual([])
+  })
   test('renders the frame, the generate button and the layers panel', async () => {
     const {container} = await renderComponent('App')
     expect(container.querySelector('[data-testid="frame"]')?.textContent).toBe('')
     expect(container.querySelector('[data-testid="generate"]')?.textContent).toContain('Generate')
     expect(container.querySelector('[data-testid="layers-panel"]')).not.toBeNull()
+  })
+  test('shortcuts respect hydration, editing, exact modifiers, composition and already handled events', async () => {
+    const {container} = await renderComponent('App')
+    const canvas = container.querySelector('[data-viewport]')!
+    const input = container.querySelector('textarea')!
+    const image = {
+      key: 'i',
+      code: 'KeyI',
+    }
+    act(() => persistenceStore.set({hydrated: false}))
+    expect(fireEvent.keyDown(canvas, image)).toBe(true)
+    act(() => persistenceStore.set({hydrated: true}))
+    expect(fireEvent.keyDown(input, image)).toBe(true)
+    expect(fireEvent.keyDown(input, {
+      key: '?',
+      shiftKey: true,
+    })).toBe(true)
+    expect(fireEvent.keyDown(input, {
+      key: 'z',
+      ctrlKey: true,
+    })).toBe(true)
+    expect(fireEvent.keyDown(canvas, {
+      ...image,
+      isComposing: true,
+    })).toBe(true)
+    expect(fireEvent.keyDown(canvas, {
+      ...image,
+      shiftKey: true,
+    })).toBe(true)
+    canvas.addEventListener('keydown', event => event.preventDefault(), {once: true})
+    fireEvent.keyDown(canvas, image)
+    expect(editorStore.state.tool).toBe('frame')
+    expect(fireEvent.keyDown(canvas, image)).toBe(false)
+    expect(editorStore.state.tool).toBe('image')
+    expect(fireEvent.keyDown(canvas, {
+      key: 'v',
+      code: 'KeyV',
+      ctrlKey: true,
+      altKey: true,
+    })).toBe(true)
+    expect(editorStore.state.tool).toBe('image')
+  })
+  test('the collection and export scopes suspend canvas and workspace actions until closed', async () => {
+    const {container} = await renderComponent('App')
+    const canvas = container.querySelector('[data-viewport]')!
+    act(() => resetProject({layers: [createLayer('base'), createLayer('selected')]}))
+    act(() => editorStore.set({selectedLayerId: 'selected'}))
+    fireEvent.keyDown(canvas, {key: 'm'})
+    expect(editorStore.state.tool).toBe('mask')
+    act(() => openCollectionDialog(0))
+    const dialog = getDialog(container)
+    fireEvent.keyDown(dialog, {key: 'Delete'})
+    fireEvent.keyDown(dialog, {key: 'ArrowRight'})
+    fireEvent.keyDown(dialog, {key: 'v'})
+    expect(editorStore.state.tool).toBe('mask')
+    expect(projectStore.state.layers).toHaveLength(2)
+    expect(projectStore.state.layers[1].offsetX).toBeUndefined()
+    act(() => closeCollectionDialog())
+    act(() => openExportDialog())
+    fireEvent.keyDown(container.querySelector('[data-testid="export-dialog"]')!, {key: 'Backspace'})
+    expect(projectStore.state.layers).toHaveLength(2)
+    act(() => closeExportDialog())
+    fireEvent.keyDown(canvas, {key: 'ArrowRight'})
+    expect(projectStore.state.layers[1].offsetX).toBeCloseTo(5 / editorStore.state.view.scale / 100)
+    fireEvent.keyDown(canvas, {key: 'Backspace'})
+    expect(projectStore.state.layers).toHaveLength(1)
+    expect(editorStore.state.tool).toBe('frame')
   })
 })
 describe('PromptPanel', () => {
@@ -443,8 +521,13 @@ describe('collection dialog', () => {
       ...first,
       ctrlKey: true,
     })
+    expect(image().src).toBe(result.url)
+    fireEvent.keyUp(dialog, first)
     fireEvent.keyDown(dialog.querySelector('select')!, first)
-    fireEvent.keyDown(dialog, {key: '3'})
+    expect(image().src).toBe(result.url)
+    fireEvent.keyUp(dialog, first)
+    expect(fireEvent.keyDown(dialog, {key: '3'})).toBe(true)
+    fireEvent.keyUp(dialog, {key: '3'})
     expect(image().src).toBe(result.url)
     fireEvent.keyDown(dialog, first)
     expect(image().src).toBe(canvas.url)
@@ -472,7 +555,41 @@ describe('collection dialog', () => {
     fireEvent.keyDown(dialog, first)
     act(() => closeCollectionDialog())
     act(() => openCollectionDialog(7))
+    fireEvent.keyDown(dialog, {
+      ...first,
+      repeat: true,
+    })
     expect(image().src).toBe(result.url)
+    fireEvent.keyUp(dialog, first)
+    // On AZERTY the logical key held for the first input is “&”.
+    const symbol = {
+      code: 'Digit1',
+      key: '&',
+    }
+    fireEvent.keyDown(dialog, symbol)
+    expect(image().src).toBe(canvas.url)
+    fireEvent.keyUp(dialog, symbol)
+    expect(image().src).toBe(result.url)
+    // A second “1” is the same logical key, not another press above “2” on the stack.
+    const same = {
+      code: 'Numpad1',
+      key: '1',
+    }
+    fireEvent.keyDown(dialog, first)
+    fireEvent.keyDown(dialog, {key: '2'})
+    fireEvent.keyDown(dialog, same)
+    expect(image().src).toBe(reference.url)
+    fireEvent.keyUp(dialog, first)
+    expect(image().src).toBe(reference.url)
+    fireEvent.keyUp(dialog, {key: '2'})
+    expect(image().src).toBe(canvas.url)
+    fireEvent.keyUp(dialog, same)
+    expect(image().src).toBe(result.url)
+    fireEvent.keyDown(dialog, {
+      code: 'Numpad8',
+      key: 'ArrowUp',
+    })
+    expect(collectionDialogStore.state.index).toBe(0)
   })
   test('a transparent image offers backdrops, which the picture keeps showing and the browser remembers', async () => {
     const transparent = await loadAsset('asset-transparent')

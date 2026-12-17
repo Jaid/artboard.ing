@@ -1,9 +1,11 @@
 import type {ComponentProps, CSSProperties, KeyboardEvent, ReactNode, Ref} from 'react'
 
+import {matchesKeyboardEvent} from '@tanstack/react-hotkeys'
 import clsx from 'clsx'
 import {createContext, use} from 'react'
 
 import {getErrorMessage, notify} from '#src/lib/notices.ts'
+import {shortcuts} from '#src/lib/shortcuts.ts'
 
 import css from './style.module.sass'
 
@@ -11,7 +13,7 @@ import css from './style.module.sass'
 export const focusableSelector = 'button:not(:disabled), select:not(:disabled)'
 /** closes whatever holds the menu, like a context menu or a dialog */
 const CloseContext = createContext<() => void>(() => {})
-const navigationKeys = new Set(['ArrowDown', 'ArrowUp', 'End', 'Home'])
+const navigation = [shortcuts.menuClose, shortcuts.menuPrevious, shortcuts.menuNext, shortcuts.menuFirst, shortcuts.menuLast]
 
 type Props = {
   'aria-label': string
@@ -25,19 +27,23 @@ type Props = {
 /** A list of actions. The arrow keys, Home and End move between its items; Escape and every action close it. */
 export default function Menu({children, className, onClose, ref, ...props}: Props) {
   const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
+    const action = navigation.find(shortcut => matchesKeyboardEvent(event.nativeEvent, shortcut.defaultHotkey))
+    if (!action || event.defaultPrevented) {
+      return
+    }
+    if (action === shortcuts.menuClose) {
       event.preventDefault()
       onClose()
       return
     }
-    if (!navigationKeys.has(event.key)) {
+    if (event.target instanceof HTMLSelectElement) {
       return
     }
     event.preventDefault()
     event.stopPropagation()
     const items = [...event.currentTarget.querySelectorAll<HTMLElement>(focusableSelector)]
     const index = items.indexOf(document.activeElement as HTMLElement)
-    const next = event.key === 'Home' ? 0 : (event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length)
+    const next = action === shortcuts.menuFirst ? 0 : (action === shortcuts.menuLast ? items.length - 1 : (index + (action === shortcuts.menuNext ? 1 : -1) + items.length) % items.length)
     items[next]?.focus()
   }
   return <div className={clsx(css.menu, className)} data-overlay-control role='menu' ref={ref} onContextMenu={event => event.preventDefault()} onKeyDown={navigate} {...props}>

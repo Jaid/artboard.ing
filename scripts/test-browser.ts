@@ -2294,7 +2294,8 @@ try {
     await wire(target)
     const nano = 'google/gemini-nano-banana-3'
     const sunburst = 'gpt-image-2.6-sunburst'
-    const url = `${appOrigin}/?debug=true&ai_endpoint=https://example.invalid&models=${nano},${sunburst},muse-image-1.0`
+    const muse = 'muse-image-2.0'
+    const url = `${appOrigin}/?debug=true&ai_endpoint=https://example.invalid&models=${nano},${sunburst},${muse}`
     const selectModel = (id: string) => target.select('[data-testid="model-select"]', id)
     const settings = () => target.evaluate(() => {
       const {modelId, resolution, quality} = globalThis.artboarding!.editorStore.state
@@ -2321,8 +2322,10 @@ try {
     await target.reload({waitUntil: 'networkidle0'})
     await ready(target)
     assert.deepEqual(await settings(), [sunburst, '2K', 'auto'])
-    await selectModel('muse-image-1.0')
-    assert.deepEqual(await settings(), ['muse-image-1.0', '', 'high'])
+    // Muse Image 2.0 has neither control, but its reference limit comes from its traits.
+    await selectModel(muse)
+    assert.deepEqual(await settings(), [muse, '', ''])
+    assert.match(await target.$eval('[data-testid="model-select"]', node => (node as HTMLSelectElement).title), /up to 10 reference images/)
     await selectModel(nano)
     assert.deepEqual(await settings(), [nano, '1K', 'minimal'])
     await target.goto(`${url}&model=${sunburst}&quality=low`, {waitUntil: 'networkidle0'})

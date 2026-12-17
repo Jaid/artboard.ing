@@ -92,16 +92,15 @@ describe('AI endpoint requests', () => {
       reasoning_effort: 'minimal',
     })
   })
-  test('the Muse Image hook sends the frame ratio as size', async () => {
+  test('the Muse Image 2.0 hook sends the largest size for the frame ratio', async () => {
     const bodies = capture()
-    await generate('muse-image-1.0', {providerOptions: {[aiEndpointProvider]: {quality: 'low'}}})
+    await generate('muse-image-2.0', {})
     expect(bodies[0]).toEqual({
-      model: 'muse-image-1.0',
+      model: 'muse-image-2.0',
       prompt: 'A red circle',
       n: 1,
       response_format: 'b64_json',
-      size: '1820x1024',
-      reasoning_strength: 'low',
+      size: '2848x1602',
     })
   })
 })

@@ -33,6 +33,8 @@ export type ModelTraits = {
   }
   hook?: ModelHook
   icon?: ModelIcon
+  /** the most input images the endpoint accepts, replacing the catalog limit */
+  maxReferences?: number
   /** minimatch pattern of the model ID */
   pattern: string
   ratios?: ReadonlyArray<RatioString>
@@ -70,8 +72,26 @@ export const getGptImageSize = (aspect: number, resolution: string) => {
   }
   return `${width}x${height}`
 }
-/** a `WIDTHxHEIGHT` size whose shorter edge is 1024, for endpoints that only read a ratio from it */
-export const getRatioSize = (aspect: number) => (aspect >= 1 ? `${Math.round(1024 * aspect)}x1024` : `1024x${Math.round(1024 / aspect)}`)
+const museImageMaxPixels = 4_608_000
+const museImageCountingStep = 16
+/** Meta counts each edge rounded up to a multiple of 16 against the pixel budget. */
+const getMuseImageCountedPixels = (width: number, height: number) => Math.ceil(width / museImageCountingStep) * museImageCountingStep * Math.ceil(height / museImageCountingStep) * museImageCountingStep
+/**
+ * the largest `WIDTHxHEIGHT` size Muse Image 2 accepts for an aspect
+ *
+ * Meta returns any size exactly as asked, as long as both edges rounded up to multiples of 16 span at most 4,608,000 px. The longer edge is the shorter one scaled by the aspect and rounded to whole pixels, so the shape is off by at most half a pixel. The aspect itself must lie between 1:4 and 4:1.
+ */
+export const getMuseImageSize = (aspect: number) => {
+  const stretch = Math.max(aspect, 1 / aspect)
+  // Both edges only grow with the shorter one, so counting down from just above the budget finds the largest size that fits.
+  let shortEdge = Math.ceil(Math.sqrt(museImageMaxPixels / stretch)) + 1
+  let longEdge = Math.round(shortEdge * stretch)
+  while (shortEdge > 1 && getMuseImageCountedPixels(shortEdge, longEdge) > museImageMaxPixels) {
+    shortEdge--
+    longEdge = Math.round(shortEdge * stretch)
+  }
+  return aspect >= 1 ? `${longEdge}x${shortEdge}` : `${shortEdge}x${longEdge}`
+}
 const omit = (body: Record<string, unknown>, keys: ReadonlyArray<string>) => Object.fromEntries(Object.entries(body).filter(([key]) => !keys.includes(key)))
 /** OpenAI’s Images API takes the shape as one pixel size and rejects aspect_ratio and resolution. */
 const gptImageSizeHook: ModelHook = (body, {aspectRatio, resolution}) => ({
@@ -83,17 +103,17 @@ const geminiThinkingHook: ModelHook = (body, {quality}) => ({
   ...omit(body, ['quality']),
   ...quality ? {reasoning_effort: quality} : {},
 })
-/** Muse Image only reads the shape from size and calls its effort reasoning_strength; it has a fixed pixel budget. */
-const museImageHook: ModelHook = (body, {aspectRatio, quality}) => ({
+/** Muse Image 2 takes the shape as an exact pixel size, always the largest one for the ratio, and refers to input images as @Image1, @Image2 and so on. */
+const museImageHook: ModelHook = (body, {aspectRatio}) => ({
   ...omit(body, ['aspect_ratio', 'resolution', 'quality']),
-  ...aspectRatio ? {size: getRatioSize(parseRatio(aspectRatio))} : {},
-  ...quality ? {reasoning_strength: quality} : {},
+  ...typeof body.prompt === 'string' ? {prompt: body.prompt.replaceAll(/\[image (?<number>\d+)\]/gu, '@Image$<number>')} : {},
+  ...aspectRatio ? {size: getMuseImageSize(parseRatio(aspectRatio))} : {},
 })
 
 /**
  * what is known about models, keyed by minimatch patterns of the model ID
  *
- * Every matching entry applies; for each field, the earliest entry that sets it wins, so specific models come before their families. Vendor, title and icon always apply. Ratios and controls replace the catalog values only while ai_endpoint is set, because they describe what the endpoint is documented or tested to honor – CLIProxyAPI silently answers some catalog ratios with a square. The hook edits each request to the endpoint.
+ * Every matching entry applies; for each field, the earliest entry that sets it wins, so specific models come before their families. Vendor, title and icon always apply. Ratios, controls and reference limits replace the catalog values only while ai_endpoint is set, because they describe what the endpoint is documented or tested to honor – CLIProxyAPI silently answers some catalog ratios with a square. The hook edits each request to the endpoint.
  */
 export const modelTraits: ReadonlyArray<ModelTraits> = [
   {
@@ -131,14 +151,18 @@ export const modelTraits: ReadonlyArray<ModelTraits> = [
     },
   },
   {
-    // Tested through CLIProxyAPI’s muse-image plugin on 2026-11-15: any ratio from 1:16 to 16:1 is honored at a fixed 2.56 MP, these exactly. reasoning_strength high (the default) refines over several passes, low returns after one.
-    pattern: '{,*/}muse-image-1.0',
-    title: 'Muse Image 1.0',
-    ratios: ['1:16', '1:8', '1:4', '1:3', '9:21', '1:2', '9:16', '2:3', '5:7', '3:4', '4:5', '1:1', '5:4', '4:3', '7:5', '3:2', '16:9', '2:1', '21:9', '3:1', '4:1', '8:1', '16:1'],
-    controls: {quality: ['low', 'high']},
+    // Meta documents any ratio from 1:4 to 4:1, up to 4,608,000 px and 10 input images, with neither quality nor reasoning control. Tested through CLIProxyAPI’s muse-image plugin on 2026-12-17: each of these ratios came back exactly at its largest size, from 1072×4288 to 4288×1072 px (2848×1602 px for 16:9), also for an edit of two images; one pixel more returns 400 (checked for 1:1, 3:2 and 4:1).
+    pattern: '{,*/}muse-image-2.0',
+    title: 'Muse Image 2.0',
+    ratios: ['1:4', '1:3', '9:21', '1:2', '9:16', '2:3', '5:7', '3:4', '4:5', '1:1', '5:4', '4:3', '7:5', '3:2', '16:9', '2:1', '21:9', '3:1', '4:1'],
+    maxReferences: 10,
     hook: museImageHook,
   },
   // Retired models keep their titles, so layers and collection items made with them stay readable.
+  {
+    pattern: '{,*/}muse-image-1.0',
+    title: 'Muse Image 1.0',
+  },
   {
     pattern: '{,*/}gemini-nano-banana-2.1',
     title: 'Nano Banana 2.1',

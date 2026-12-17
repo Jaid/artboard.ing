@@ -3,10 +3,12 @@ import {describe, expect, test} from 'bun:test'
 import {parseImageResult, readBoundedBody, validateImageRequest} from '#src/lib/imageApi.ts'
 import catalog from '#src/lib/models/catalog.json'
 import {defaultModel, describeModel, findModel, getModel, models, parseImageCatalog, pickListedModels} from '#src/lib/models/index.ts'
-import {findModelTraits, getGptImageSize, getRatioSize, modelTraits} from '#src/lib/models/modelTraits.ts'
+import {findModelTraits, getGptImageSize, getMuseImageSize, modelTraits} from '#src/lib/models/modelTraits.ts'
 import {isRatioString, parseRatio} from '#src/lib/ratio.ts'
 
 const findEndpointRatios = (modelId: string) => findModelTraits(modelId)?.ratios
+/** Meta counts each edge of a Muse Image 2.0 size rounded up to a multiple of 16. */
+const fitsMuseImageBudget = (width: number, height: number) => Math.ceil(width / 16) * 16 * Math.ceil(height / 16) * 16 <= 4_608_000
 const request = {
   model: models[0].id,
   prompt: 'Make a change',
@@ -86,14 +88,46 @@ describe('models', () => {
       quality: ['auto', 'low', 'medium'],
     })
   })
-  test('Muse Image sizes preserve the requested aspect with whole-pixel edges', () => {
-    expect(getRatioSize(16)).toBe('16384x1024')
-    expect(getRatioSize(parseRatio('19.5:9'))).toBe('2219x1024')
-    for (const ratio of findModelTraits('muse-image-1.0')?.ratios ?? []) {
-      const [width, height] = getRatioSize(parseRatio(ratio)).split('x').map(Number)
+  test('Muse Image 2.0 offers ratios from 1:4 to 4:1, 10 references and no controls', () => {
+    const traits = findModelTraits('meta/muse-image-2.0')
+    expect(traits?.ratios?.map(parseRatio).every(aspect => aspect >= 1 / 4 && aspect <= 4)).toBe(true)
+    expect(traits?.ratios).toContain('1:4')
+    expect(traits?.ratios).toContain('4:1')
+    expect(traits?.maxReferences).toBe(10)
+    expect(traits?.controls).toBeUndefined()
+  })
+  test('Muse Image 2.0 sizes are the largest within Meta’s pixel budget for the ratio', () => {
+    // verified through CLIProxyAPI on 2026-12-17
+    expect(getMuseImageSize(1)).toBe('2144x2144')
+    expect(getMuseImageSize(16 / 9)).toBe('2848x1602')
+    expect(getMuseImageSize(9 / 16)).toBe('1602x2848')
+    expect(getMuseImageSize(4)).toBe('4288x1072')
+    expect(getMuseImageSize(4 / 3)).toBe('2475x1856')
+    for (const ratio of [...findModelTraits('muse-image-2.0')?.ratios ?? [], '19.5:9', '1000:1414'] as const) {
+      const aspect = parseRatio(ratio)
+      const [width, height] = getMuseImageSize(aspect).split('x').map(Number)
       expect(Number.isInteger(width) && Number.isInteger(height)).toBe(true)
-      expect(Math.abs(Math.log(width / height / parseRatio(ratio)))).toBeLessThan(0.001)
+      expect(fitsMuseImageBudget(width, height)).toBe(true)
+      expect(Math.abs(Math.log(width / height / aspect))).toBeLessThan(0.001)
+      // Inverting the aspect swaps the edges.
+      expect(getMuseImageSize(1 / aspect)).toBe(`${height}x${width}`)
+      // One more pixel on the shorter edge, with the longer one following, is over budget.
+      const shortEdge = Math.min(width, height) + 1
+      expect(fitsMuseImageBudget(shortEdge, Math.round(shortEdge * Math.max(aspect, 1 / aspect)))).toBe(false)
     }
+  })
+  test('the Muse Image 2.0 hook sends the largest size and names input images like Meta', () => {
+    expect(findModelTraits('muse-image-2.0')?.hook?.({
+      model: 'muse-image-2.0',
+      prompt: 'Put [image 2] next to this witch [image 1], twice [image 2].',
+      aspect_ratio: '3:2',
+      resolution: '2K',
+      quality: 'high',
+    }, {aspectRatio: '3:2'})).toEqual({
+      model: 'muse-image-2.0',
+      prompt: 'Put @Image2 next to this witch @Image1, twice @Image2.',
+      size: '2616x1744',
+    })
   })
   test('every trait pattern matches its model with and without vendor prefix', () => {
     for (const traits of modelTraits) {
@@ -115,7 +149,9 @@ describe('models', () => {
     expect(findModelTraits('gpt-image-2.6-flare')?.vendor).toBe('OpenAI')
     expect(findModelTraits('gemini-nano-banana-3')?.vendor).toBe('Google')
     expect(findModelTraits('gemini-nano-banana-3')?.icon).not.toEqual(findModelTraits('gemini-3.1-flash-lite-image')?.icon)
-    expect(findModelTraits('muse-image-1.0')?.vendor).toBe('Meta')
+    expect(findModelTraits('muse-image-2.0')?.vendor).toBe('Meta')
+    expect(findModelTraits('muse-image-1.0')?.title).toBe('Muse Image 1.0')
+    expect(findModelTraits('muse-image-1.0')?.hook).toBeUndefined()
     expect(findModelTraits('unknown-model')).toBeUndefined()
   })
   test('every catalog model has a vendor and an icon from its traits', () => {
@@ -164,7 +200,10 @@ describe('models', () => {
     expect(describeModel('google/gemini-3.1-flash-image').title).toBe('Gemini 3.1 Flash Image')
     expect(describeModel('gpt-image-2.6-sunburst').title).toBe('GPT Image 2.6 Sunburst')
     expect(describeModel('gpt-image-2.6-sunburst').icon?.monochrome).toBe(true)
-    expect(describeModel('muse-image-1.0').icon?.url).toBeString()
+    expect(describeModel('muse-image-1.0').title).toBe('Muse Image 1.0')
+    expect(describeModel('muse-image-1.0').icon).toEqual(describeModel('muse-image-2.0').icon)
+    expect(describeModel('muse-image-2.0').title).toBe('Muse Image 2.0')
+    expect(describeModel('muse-image-2.0').icon?.url).toBeString()
     expect(describeModel('someone/unknown-model')).toEqual({
       title: 'someone/unknown-model',
       icon: undefined,

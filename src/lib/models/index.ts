@@ -108,9 +108,9 @@ class CatalogImageModel extends ImageModel {
   get icon(): ModelIcon | undefined {
     return getTraits(this)?.icon
   }
-  get maxReferences() {
+  get maxReferences(): number {
     const cap = catalog.get(this.id)?.supported_parameters.input_references
-    return cap?.type === 'range' ? Math.max(0, Math.floor(cap.max)) : 0
+    return getEndpointTraits(this)?.maxReferences ?? (cap?.type === 'range' ? Math.max(0, Math.floor(cap.max)) : 0)
   }
   get note() {
     return `${catalogStore.state.source === 'live' ? 'Live Image API' : 'Bundled capability snapshot'} · up to ${this.maxReferences} reference images`
@@ -144,8 +144,8 @@ class CustomImageModel extends ImageModel {
   get icon(): ModelIcon | undefined {
     return getTraits(this)?.icon
   }
-  get maxReferences() {
-    return this.base?.maxReferences ?? 16
+  get maxReferences(): number {
+    return getEndpointTraits(this)?.maxReferences ?? this.base?.maxReferences ?? 16
   }
   get note() {
     return `Custom model from the URL · up to ${this.maxReferences} reference images`

@@ -245,6 +245,7 @@ function Capture({evidence, inputs, preview}: InputPreview & {evidence: Ingredie
         <dd>{evidence.ratio}</dd>
         {evidence.resolution && <><dt>Resolution</dt><dd>{evidence.resolution}</dd></>}
         {evidence.quality && <><dt>Quality</dt><dd>{evidence.quality}</dd></>}
+        {evidence.background && <><dt>Background</dt><dd>{evidence.background}</dd></>}
         {evidence.cost !== undefined && <><dt>Cost</dt><dd>$ {evidence.cost.toFixed(4)}</dd></>}
         {evidence.demo && <><dt>Mode</dt><dd>Procedural demo · not AI</dd></>}
         <dt>Requested</dt>

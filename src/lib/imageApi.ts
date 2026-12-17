@@ -4,6 +4,7 @@ import {findModel} from './models/index.ts'
 
 export type ImageRequest = {
   aspect_ratio: string
+  background?: string
   input_references: Array<{
     image_url: {url: string}
     type: 'image_url'
@@ -61,7 +62,7 @@ export function validateImageRequest(value: unknown): ImageRequest {
     n: 1,
     input_references,
   }
-  for (const [key, allowed] of [['resolution', model.resolutions], ['quality', model.qualities]] as const) {
+  for (const [key, allowed] of [['resolution', model.resolutions], ['quality', model.qualities], ['background', model.backgrounds]] as const) {
     if (value[key] === undefined || value[key] === '') {
       continue
     }

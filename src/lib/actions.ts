@@ -105,6 +105,11 @@ export const setQuality = (quality: string) => {
   editorStore.set({quality})
 }
 
+export const setBackground = (background: string) => {
+  saveModelSettings(editorStore.state.modelId, {background})
+  editorStore.set({background})
+}
+
 export const setShots = (shots: number) => {
   editorStore.set({shots: normalizeShots(shots)})
 }
@@ -382,6 +387,7 @@ export const resetProject = () => {
     modelId: state.modelId,
     resolution: state.resolution,
     quality: state.quality,
+    background: state.background,
     shots: state.shots,
     ratio: state.ratio,
     frameEnabled: state.frameEnabled,

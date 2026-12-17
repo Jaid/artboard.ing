@@ -954,6 +954,7 @@ try {
     assert.equal(requests.length, count + 1)
     assert.equal(requests.at(-1)!.input_references.length, 2)
     assert.equal(requests.at(-1)!.model, 'google/gemini-nano-banana-3', 'Nano Banana 3 is the default model')
+    assert.equal(requests.at(-1)!.background, 'opaque', 'Backgrounds start opaque')
     const state = await page.evaluate(() => {
       const h = globalThis.artboarding!
       const layer = h.projectStore.state.layers.at(-1)!
@@ -1132,6 +1133,7 @@ try {
     assert.equal(requests.length, count + 1)
     const rerolled = requests.at(-1)!
     assert.equal(rerolled.model, 'x-ai/grok-imagine-image-2.0')
+    assert.equal(rerolled.background, undefined, 'Grok Imagine lists no background, so none is sent')
     assert.equal(rerolled.prompt, original.compiled)
     assert.deepEqual(rerolled.input_references.map(item => item.image_url.url), firstRequest.input_references.map(item => item.image_url.url), 'A reroll sends the very same input images')
     const state = await page.evaluate(id => {
@@ -1341,15 +1343,16 @@ try {
     })
     await page.select('[data-testid="model-select"]', 'google/gemini-nano-banana-3')
   })
-  await check('Transform presets ignore the prompt and add a collection item with the current model, resolution and ratio', async () => {
+  await check('Transform presets ignore the prompt and add a collection item with the current model, resolution, background and ratio', async () => {
     const before = await page.evaluate(() => {
       const h = globalThis.artboarding!
-      const {frame, ratio, resolution} = h.editorStore.state
+      const {background, frame, ratio, resolution} = h.editorStore.state
       const ingredient = h.projectStore.state.ingredients.find(item => item.kind === 'import')!
       h.actions.setRatio('3:2')
       h.actions.setResolution('2K')
       h.editorStore.set({prompt: `Something else entirely ![${ingredient.index}]`})
       return {
+        background,
         frame,
         ratio,
         resolution,
@@ -1359,6 +1362,8 @@ try {
         layers: h.projectStore.state.layers.length,
       }
     })
+    assert.equal(before.background, 'opaque', 'Backgrounds start opaque')
+    await page.select('select[aria-label="Background"]', 'transparent')
     const count = requests.length
     defer = true
     await page.click(`[data-testid="ingredient"][data-index="${before.index}"] button`, {button: 'right'})
@@ -1380,6 +1385,7 @@ try {
     assert.equal(request.model, 'google/gemini-nano-banana-3')
     assert.equal(request.aspect_ratio, '3:2')
     assert.equal(request.resolution, '2K')
+    assert.equal(request.background, 'transparent')
     assert.equal(request.input_references.length, 1, 'The collection image is the only input image')
     const result = await page.evaluate(() => {
       const h = globalThis.artboarding!
@@ -1409,7 +1415,7 @@ try {
       }
     })
     assert.equal(details.prompt, 'Extract the subject of this image in high quality on a neutral background')
-    assert.deepEqual([details.inference.Model, details.inference.Ratio, details.inference.Resolution, details.inference.Cost], ['Nano Banana 3', '3:2', '2K', '$ 0.0250'])
+    assert.deepEqual([details.inference.Model, details.inference.Ratio, details.inference.Resolution, details.inference.Background, details.inference.Cost], ['Nano Banana 3', '3:2', '2K', 'transparent', '$ 0.0250'])
     assert.equal(details.inputs, 1, 'The collection image was the only input image')
     await page.screenshot({path: 'out/test/screenshots/collection-dialog-generation.png'})
     const shownImage = () => page.$eval('[data-testid="collection-dialog-image"]', image => image.getAttribute('src'))
@@ -1424,6 +1430,7 @@ try {
     }
     await page.keyboard.press('Escape')
     await page.waitForFunction(() => !document.querySelector('[data-testid="collection-dialog"][open]'))
+    await page.select('select[aria-label="Background"]', before.background)
     await page.evaluate(restore => globalThis.artboarding!.editorStore.set({
       ...restore,
       prompt: 'A localized detail repair',
@@ -2332,6 +2339,9 @@ try {
     await target.goto(url, {waitUntil: 'networkidle0'})
     await ready(target)
     assert.deepEqual(await settings(), [nano, '8K', 'high'])
+    // CLIProxyAPI drops a background, so ai_endpoint offers none.
+    assert.equal(await target.$('select[aria-label="Background"]'), null)
+    assert.equal(await target.evaluate(() => globalThis.artboarding!.editorStore.state.background), '')
     await target.select('select[aria-label="Resolution"]', '1K')
     await target.select('select[aria-label="Quality"]', 'minimal')
     await selectModel(sunburst)

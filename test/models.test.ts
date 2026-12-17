@@ -3,7 +3,7 @@ import {describe, expect, test} from 'bun:test'
 import {fitWithinLimits, MAX_PIXELS} from '#src/lib/image.ts'
 import {base64PartLength, decodeBase64Parts, maxImageResponseBytes, parseImageResult, readBoundedBody, readImageResult, validateImageRequest} from '#src/lib/imageApi.ts'
 import catalog from '#src/lib/models/catalog.json'
-import {defaultInputLimits, defaultModel, describeModel, findModel, getModel, models, parseImageCatalog, pickListedModels} from '#src/lib/models/index.ts'
+import {defaultInputLimits, defaultModel, describeModel, findModel, getModel, ImageModel, models, parseImageCatalog, pickListedModels} from '#src/lib/models/index.ts'
 import {mergeInputLimits} from '#src/lib/models/inputLimits.ts'
 import {findModelTraits, getGptImageSize, getMuseImageSize, modelTraits} from '#src/lib/models/modelTraits.ts'
 import {isRatioString, parseRatio} from '#src/lib/ratio.ts'
@@ -226,8 +226,15 @@ describe('models', () => {
       expect(model.aspectRatios.every(isRatioString)).toBe(true)
     }
   })
-  test('each control defaults to its highest available tier', () => {
-    expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({})).toEqual({quality: 'max'})
+  test('each control defaults to its highest available tier, and the background to opaque', () => {
+    expect(getModel('google/gemini-nano-banana-3').getRequestOptions({})).toEqual({
+      resolution: '8K',
+      background: 'opaque',
+    })
+    expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({})).toEqual({
+      quality: 'max',
+      background: 'opaque',
+    })
     expect(getModel('black-forest-labs/flux-3-image').getRequestOptions({})).toEqual({resolution: '4K'})
     expect(getModel('bytedance-seed/seedream-5-0-lite').getRequestOptions({})).toEqual({resolution: '4K'})
     expect(getModel('google/gemini-3.1-flash-lite-image').getRequestOptions({})).toEqual({resolution: '1K'})
@@ -240,8 +247,20 @@ describe('models', () => {
       resolution: '2K',
       quality: 'medium',
     })
-    expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({quality: 'high'})).toEqual({quality: 'high'})
-    expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({quality: 'auto'})).toEqual({quality: 'auto'})
+    expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({quality: 'high'}).quality).toBe('high')
+    expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({quality: 'auto'}).quality).toBe('auto')
+  })
+  test('models whose OpenRouter capabilities list background modes offer them', () => {
+    const nanoBanana = getModel('google/gemini-nano-banana-3')
+    expect(catalog.data.find(row => row.id === nanoBanana.id)?.supported_parameters.background?.values).toEqual(['auto', 'transparent', 'opaque'])
+    expect(nanoBanana.backgrounds).toEqual(['auto', 'transparent', 'opaque'])
+    expect(nanoBanana.getRequestOptions({background: 'transparent'}).background).toBe('transparent')
+    expect(nanoBanana.getRequestOptions({background: 'auto'}).background).toBe('auto')
+    expect(nanoBanana.getRequestOptions({background: 'imaginary'}).background).toBe('opaque')
+    const grok = getModel('x-ai/grok-imagine-image-2.0')
+    expect(grok.backgrounds).toEqual([])
+    expect(grok.defaultBackground).toBe('')
+    expect(grok.getRequestOptions({background: 'transparent'})).not.toHaveProperty('background')
   })
   test('input images may take what every provider takes, unless the model documents less', () => {
     expect(getModel('google/gemini-nano-banana-3').inputLimits).toEqual(defaultInputLimits)
@@ -291,6 +310,31 @@ describe('models', () => {
       minEdge: 20,
     })
   })
+  test('the default background is opaque, else auto, else whatever the model offers first', () => {
+    class BackgroundModel extends ImageModel {
+      aspectRatios = ['1:1'] as const
+      icon = undefined
+      id = 'test/background'
+      maxReferences = 0
+      note = ''
+      qualities = []
+      resolutions = []
+      title = 'Background'
+      vendor = 'Test'
+      constructor(readonly backgrounds: ReadonlyArray<string>) {
+        super()
+      }
+    }
+    const getDefault = (backgrounds: ReadonlyArray<string>) => {
+      const model = new BackgroundModel(backgrounds)
+      return model.defaultBackground
+    }
+    expect(getDefault(['transparent', 'opaque'])).toBe('opaque')
+    expect(getDefault(['auto', 'opaque'])).toBe('opaque')
+    expect(getDefault(['transparent', 'auto'])).toBe('auto')
+    expect(getDefault(['transparent'])).toBe('transparent')
+    expect(getDefault([])).toBe('')
+  })
 })
 describe('Image API requests', () => {
   test('aliases are normalized and extra provider fields are discarded', () => {
@@ -322,13 +366,26 @@ describe('Image API requests', () => {
       input_references: Array.from({length: 4}, () => request.input_references[0]),
     })).toThrow('at most 3')
   })
-  test('unsupported model, ratio, resolution and quality fail explicitly', () => {
-    for (const change of [{model: 'unknown'}, {aspect_ratio: '0:1'}, {resolution: '8K'}, {quality: 'imaginary'}]) {
+  test('unsupported model, ratio, resolution, quality and background fail explicitly', () => {
+    for (const change of [{model: 'unknown'}, {aspect_ratio: '0:1'}, {resolution: '8K'}, {quality: 'imaginary'}, {background: 'imaginary'}]) {
       expect(() => validateImageRequest({
         ...request,
         ...change,
       })).toThrow()
     }
+  })
+  test('a background is sent only to models that offer it', () => {
+    expect(validateImageRequest({
+      ...request,
+      model: 'google/gemini-nano-banana-3',
+      background: 'transparent',
+    }).background).toBe('transparent')
+    expect(() => validateImageRequest({
+      ...request,
+      model: 'x-ai/grok-imagine-image-2.0',
+      resolution: '2K',
+      background: 'transparent',
+    })).toThrow('Unsupported background')
   })
 })
 describe('Image API responses', () => {

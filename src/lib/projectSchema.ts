@@ -230,6 +230,8 @@ export function parseEditor(value: unknown): PersistedEditorState {
     ratio,
     resolution: model.normalizeResolution(emptyText(value.resolution)),
     quality: model.normalizeQuality(emptyText(value.quality)),
+    // States from before the background control lack it; staying empty, it leaves the remembered choice alone.
+    background: value.background === undefined ? '' : model.normalizeBackground(emptyText(value.background)),
     shots: typeof value.shots === 'number' && shotCounts.includes(value.shots) ? value.shots : fail(),
     exportMode: ['canvas', 'custom', 'detail'].includes(String(value.exportMode)) ? value.exportMode as PersistedEditorState['exportMode'] : fail(),
     exportScale: number(value.exportScale, 0.01, 64),
@@ -294,6 +296,7 @@ function capture(v: unknown): IngredientEvidence | undefined {
     ratio: text(v.ratio),
     resolution: emptyText(v.resolution),
     quality: emptyText(v.quality),
+    ...v.background === undefined ? {} : {background: text(v.background)},
     prompt: emptyText(v.prompt),
     compiledPrompt: emptyText(v.compiledPrompt),
     ...v.canvasAssetId === undefined ? {} : {canvasAssetId: text(v.canvasAssetId)},

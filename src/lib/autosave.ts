@@ -24,8 +24,9 @@ export const persistenceStore = new Store({
   error: '',
 })
 export const getPersistedEditorState = (): PersistedEditorState => {
-  const {frame, frameEnabled, layersPanelOpen, modelId, prompt, quality, ratio, resolution, shots, view, exportMode, exportScale, demoMode} = editorStore.state
+  const {background, frame, frameEnabled, layersPanelOpen, modelId, prompt, quality, ratio, resolution, shots, view, exportMode, exportScale, demoMode} = editorStore.state
   return {
+    background,
     frame,
     frameEnabled,
     layersPanelOpen,

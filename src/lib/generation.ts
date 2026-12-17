@@ -86,6 +86,8 @@ export const dismissJob = (id: string) => {
 
 /** everything a request needs, captured before anything is encoded or sent */
 type GenerationTask = {
+  /** background mode like “transparent”, empty for models without one */
+  background: string
   /** the canvas inside the frame, freshly rendered or – for rerolls – the very capture of the first shot */
   canvas?: {
     assetId: string
@@ -197,6 +199,7 @@ export async function generate(overrides: GenerationOverrides = {}, {layerId, sh
     ratio: editor.ratio,
     resolution: editor.resolution,
     quality: editor.quality,
+    background: model.normalizeBackground(editor.background),
     prompt: editor.prompt,
     compiledPrompt: compiled.text,
     canvas: rendered ? {canvas: rendered.canvas} : undefined,
@@ -227,7 +230,7 @@ export async function reroll(layerId: string, shots = editorStore.state.shots) {
     notify('error', `${model.title} accepts at most ${model.maxReferences} input images, but this generation used ${inputIds.length}. Choose another model to reroll it.`)
     return
   }
-  const {demoMode, resolution, quality} = editorStore.state
+  const {demoMode, resolution, quality, background} = editorStore.state
   await runGeneration({
     epoch,
     capturedAt,
@@ -241,6 +244,7 @@ export async function reroll(layerId: string, shots = editorStore.state.shots) {
     ratio: closestRatio(layer.rect.width / layer.rect.height, model.aspectRatios),
     resolution: model.normalizeResolution(resolution),
     quality: model.normalizeQuality(quality),
+    background: model.normalizeBackground(background),
     prompt: evidence.prompt,
     compiledPrompt: evidence.compiledPrompt,
     canvas: evidence.canvasAssetId ? {assetId: evidence.canvasAssetId} : undefined,
@@ -270,7 +274,7 @@ export async function transformIngredient(ingredientId: string, presetId: string
     notify('error', `${model.title} does not accept input images. Choose another model to transform images.`)
     return
   }
-  const {demoMode, resolution, quality} = editorStore.state
+  const {demoMode, resolution, quality, background} = editorStore.state
   const ratio = model.supportsRatio(editorStore.state.ratio) ? editorStore.state.ratio : closestRatio(parseRatio(editorStore.state.ratio), model.aspectRatios)
   await runGeneration({
     epoch,
@@ -286,6 +290,7 @@ export async function transformIngredient(ingredientId: string, presetId: string
     ratio,
     resolution: model.normalizeResolution(resolution),
     quality: model.normalizeQuality(quality),
+    background: model.normalizeBackground(background),
     name: `${preset.title} · ${ingredient.name}`,
     prompt: preset.prompt,
     compiledPrompt: preset.prompt,
@@ -423,6 +428,7 @@ async function prepareInputs(task: GenerationTask, releases: Array<() => void>):
     ...task.model.getRequestOptions({
       resolution: task.resolution,
       quality: task.quality,
+      background: task.background,
     }),
     input_references,
   })
@@ -522,6 +528,7 @@ async function runShot(task: GenerationTask, inputs: PreparedInputs, job: Job, s
       ratio: task.ratio,
       resolution: task.resolution,
       quality: task.quality,
+      ...inputs.request.background ? {background: inputs.request.background} : {},
       prompt: task.prompt,
       compiledPrompt: task.compiledPrompt,
       canvasAssetId: inputs.canvasAsset?.id,

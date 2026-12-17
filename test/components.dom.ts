@@ -127,6 +127,25 @@ describe('PromptPanel', () => {
     expect(editorStore.state.resolution).toBe('1K')
     expect(editorStore.state.quality).toBe('')
   })
+  test('the background dropdown offers the catalog’s modes, starts at opaque and follows its model', async () => {
+    const nano = 'google/gemini-nano-banana-3'
+    const grok = 'x-ai/grok-imagine-image-2.0'
+    const {getByLabelText, queryByLabelText} = await renderComponent('PromptPanel')
+    const select = () => getByLabelText('Background', {selector: 'select'}) as HTMLSelectElement
+    expect([...select().options].map(option => option.value)).toEqual(['auto', 'transparent', 'opaque'])
+    expect(select().value).toBe('opaque')
+    expect(editorStore.state.background).toBe('opaque')
+    expect(select().title).toContain('PNG with an alpha channel')
+    fireEvent.change(select(), {target: {value: 'transparent'}})
+    expect(editorStore.state.background).toBe('transparent')
+    expect(localStorage.getItem(`artboarding:background:${nano}`)).toBe('transparent')
+    // Grok Imagine lists no background, so the control disappears and nothing is sent.
+    fireEvent.change(getByLabelText('Image model', {selector: 'select'}), {target: {value: grok}})
+    expect(queryByLabelText('Background', {selector: 'select'})).toBeNull()
+    expect(editorStore.state.background).toBe('')
+    fireEvent.change(getByLabelText('Image model', {selector: 'select'}), {target: {value: nano}})
+    expect(select().value).toBe('transparent')
+  })
   test('the frame toggle reflects its state after each click', async () => {
     const {container} = await renderComponent('PromptPanel')
     const toggle = container.querySelector<HTMLButtonElement>('[data-testid="frame-toggle"]')!
@@ -361,6 +380,7 @@ describe('collection dialog', () => {
           referenceAssetIds: ['reference-a'],
           resolution: '2K',
           quality: 'high',
+          background: 'transparent',
           cost: 0.025,
         }),
       })],
@@ -376,6 +396,7 @@ describe('collection dialog', () => {
       Ratio: '1:1',
       Resolution: '2K',
       Quality: 'high',
+      Background: 'transparent',
       Cost: '$ 0.0250',
     })
     // The captured canvas comes first, like in the prompt the model received.

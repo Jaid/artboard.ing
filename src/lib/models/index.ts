@@ -112,6 +112,10 @@ class CatalogImageModel extends ImageModel {
   get aspectRatios(): ReadonlyArray<RatioString> {
     return getEndpointTraits(this)?.ratios ?? values(this.id, 'aspect_ratio').filter(isRatioString)
   }
+  /** OpenRouter only: CLIProxyAPI drops a background from chat completions’ image_config as well as from its images endpoints (checked on 2026-12-17), so ai_endpoint offers none. */
+  get backgrounds(): ReadonlyArray<string> {
+    return queryParameters.ai_endpoint ? [] : values(this.id, 'background')
+  }
   get icon(): ModelIcon | undefined {
     return getTraits(this)?.icon
   }
@@ -155,6 +159,9 @@ class CustomImageModel extends ImageModel {
       return queryParameters.ratios
     }
     return getEndpointTraits(this)?.ratios ?? this.base?.aspectRatios ?? defaultCustomRatios
+  }
+  get backgrounds(): ReadonlyArray<string> {
+    return this.base?.backgrounds ?? []
   }
   get icon(): ModelIcon | undefined {
     return getTraits(this)?.icon

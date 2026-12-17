@@ -16,6 +16,8 @@ import {HistoryStore, Store} from './store/index.ts'
 export type LayerKind = 'generated' | 'import'
 
 export type GenerationEvidence = {
+  /** the background mode sent, absent for models without one and for captures from before it existed */
+  background?: string
   canvasAssetId?: string
   capturedAt: number
   compiledPrompt: string
@@ -164,6 +166,8 @@ export type Notice = {
 }
 
 export type EditorState = {
+  /** background mode like “transparent”, empty for models without one */
+  background: string
   demoMode: boolean
   exportMode: 'canvas' | 'custom' | 'detail'
   exportScale: number

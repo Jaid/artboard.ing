@@ -8,7 +8,7 @@ import ModelIcon from '#component/ModelIcon'
 import ProjectBar from '#component/ProjectBar'
 import PromptEditor from '#component/PromptEditor'
 import RatioPicker from '#component/RatioPicker'
-import {setFrameEnabled, setModel, setQuality, setResolution, setShots} from '#src/lib/actions.ts'
+import {setBackground, setFrameEnabled, setModel, setQuality, setResolution, setShots} from '#src/lib/actions.ts'
 import {persistenceStore} from '#src/lib/autosave.ts'
 import {generate, maxConcurrentGenerations} from '#src/lib/generation.ts'
 import {generationModeTitles} from '#src/lib/generationRegion.ts'
@@ -57,6 +57,7 @@ export default function PromptPanel() {
         <label className={clsx(css.field, css.modelField)}><span className={css.fieldLabel} title={`${catalog.source === 'live' ? 'Live Image API capabilities' : 'Bundled capability snapshot'} · ${updatedAt.toLocaleDateString('sv')}${catalog.error ? `\n${catalog.error}` : ''}`}>Image model</span><select className={clsx(css.select, css.modelSelect)} aria-label='Image model' data-testid='model-select' title={model.note} value={editor.modelId} onChange={event => setModel(event.currentTarget.value)}><button type='button'><selectedcontent /></button>{vendors.map(vendor => <optgroup key={vendor} label={vendor}>{models.filter(item => item.vendor === vendor).map(item => <option key={item.id} value={item.id}><ModelIcon icon={item.icon} /><span className={css.optionTitle}>{item.title}</span></option>)}</optgroup>)}</select></label>
         <CompactSelect label='Resolution' options={model.resolutions} value={editor.resolution} onChange={setResolution} />
         <CompactSelect label='Quality' options={model.qualities} value={editor.quality} onChange={setQuality} />
+        <CompactSelect label='Background' options={model.backgrounds} title={'Background of the generated image\nTransparent returns a PNG with an alpha channel; auto lets the model decide from the prompt and the inputs.'} value={editor.background} onChange={setBackground} />
         <div className={css.field}><span className={css.fieldLabel}>Frame ratio</span><RatioPicker /></div>
       </div>
       <div className={css.demoRow}><label className={css.demo}><input
@@ -69,11 +70,12 @@ export default function PromptPanel() {
     </footer>
   </div>
 }
-function CompactSelect({label, value, options, onChange}: {
+function CompactSelect({label, value, options, title, onChange}: {
   label: string
   onChange: (value: string) => void
   options: ReadonlyArray<string>
+  title?: string
   value: string
 }) {
-  return options.length > 0 ? <label className={css.field}><span className={css.fieldLabel}>{label}</span><select className={css.select} aria-label={label} disabled={options.length < 2} value={value} onChange={event => onChange(event.currentTarget.value)}>{options.map(item => <option key={item} value={item}>{item}</option>)}</select></label> : null
+  return options.length > 0 ? <label className={css.field}><span className={css.fieldLabel}>{label}</span><select className={css.select} aria-label={label} disabled={options.length < 2} title={title} value={value} onChange={event => onChange(event.currentTarget.value)}>{options.map(item => <option key={item} value={item}>{item}</option>)}</select></label> : null
 }

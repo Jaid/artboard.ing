@@ -5,12 +5,15 @@ import type {ModelIcon} from '../modelTraits.ts'
 import {defaultInputLimits} from '../inputLimits.ts'
 
 export type GenerationSettings = {
+  background?: string
   quality?: string
   resolution?: string
 }
 
 // Live discovery need not list the tiers in ascending order. Flux mixes pixel counts and K tiers.
 const qualityLevels = ['max', 'xhigh', 'high', 'medium', 'low', 'minimal']
+/** Opaque comes first, so a transparent result is always a deliberate choice; some models only offer opaque and transparent, others only auto and opaque. */
+const backgroundPreference = ['opaque', 'auto']
 const resolutionSize = (tier: string) => Number.parseFloat(tier) * (/k$/i.test(tier) ? 1024 : 1) || 0
 
 /**
@@ -20,6 +23,8 @@ const resolutionSize = (tier: string) => Number.parseFloat(tier) * (/k$/i.test(t
  */
 export abstract class ImageModel {
   abstract readonly aspectRatios: ReadonlyArray<RatioString>
+  /** background modes like “transparent” accepted by the endpoint, empty if the parameter is unsupported */
+  abstract readonly backgrounds: ReadonlyArray<string>
   abstract readonly icon: ModelIcon | undefined
   abstract readonly id: string
   abstract readonly maxReferences: number
@@ -31,6 +36,10 @@ export abstract class ImageModel {
   abstract readonly resolutions: ReadonlyArray<string>
   abstract readonly title: string
   abstract readonly vendor: string
+  get defaultBackground() {
+    const modes = this.backgrounds
+    return backgroundPreference.find(mode => modes.includes(mode)) ?? modes.at(0) ?? ''
+  }
   get defaultQuality() {
     const levels = this.qualities
     return qualityLevels.find(level => levels.includes(level)) ?? levels.findLast(level => level !== 'auto') ?? levels.at(-1) ?? ''
@@ -58,7 +67,18 @@ export abstract class ImageModel {
     if (quality) {
       options.quality = quality
     }
+    const background = this.normalizeBackground(settings.background)
+    if (background) {
+      options.background = background
+    }
     return options
+  }
+
+  normalizeBackground(background?: string) {
+    if (background && this.backgrounds.includes(background)) {
+      return background
+    }
+    return this.defaultBackground
   }
 
   normalizeQuality(quality?: string) {

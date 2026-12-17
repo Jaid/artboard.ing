@@ -64,6 +64,8 @@ const queryParameters = readPermalink(typeof location === 'undefined' ? '' : loc
     resolution: '',
     /** quality level for models that support it; empty uses the model default */
     quality: '',
+    /** background mode like “transparent” for models whose OpenRouter capabilities list one; empty uses the model default */
+    background: '',
     /** images per click on Generate, 1–8; they land in one layer as alternatives */
     shots: 1,
     /** initial prompt text, overrides the stored prompt */
@@ -92,6 +94,7 @@ const queryParameters = readPermalink(typeof location === 'undefined' ? '' : loc
     ratio: String,
     resolution: optionalString,
     quality: optionalString,
+    background: optionalString,
     shots: normalizeShots,
     prompt: optionalString,
     feather: fraction,
@@ -112,6 +115,7 @@ export const searchParams = new URLSearchParams(typeof location === 'undefined' 
 export const modelOverrides = {
   resolution: searchParams.has('resolution') ? queryParameters.resolution : undefined,
   quality: searchParams.has('quality') ? queryParameters.quality : undefined,
+  background: searchParams.has('background') ? queryParameters.background : undefined,
 }
 
 /**

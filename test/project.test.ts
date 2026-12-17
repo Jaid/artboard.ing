@@ -65,6 +65,7 @@ describe('project validation', () => {
     const capture = {...createEvidence('transform', {
       outputAssetId: 'asset-1',
       referenceAssetIds: ['sent-reference'],
+      background: 'transparent',
     }), frame: undefined}
     const document = createDocument({ingredients: [createIngredient(1, {
       kind: 'generated',
@@ -132,12 +133,48 @@ describe('project validation', () => {
   })
   test('the editor state round-trips and incomplete states are rejected', () => {
     const editor = getPersistedEditorState()
+    expect(editor.background).toBe('opaque')
     expect(parseEditor(structuredClone(editor))).toEqual(editor)
+    // States from before the background control lack it, which the next test covers.
     for (const key of Object.keys(editor)) {
+      if (key === 'background') {
+        continue
+      }
       const incomplete: Record<string, unknown> = {...editor}
       delete incomplete[key]
       expect(() => parseEditor(incomplete)).toThrow()
     }
+  })
+  test('states from before the background control leave it empty, so the remembered choice survives', () => {
+    const {background, ...older} = getPersistedEditorState()
+    expect(background).toBe('opaque')
+    expect(parseEditor(older).background).toBe('')
+    expect(parseEditor({
+      ...older,
+      background: 'imaginary',
+    }).background).toBe('opaque')
+    expect(parseEditor({
+      ...older,
+      background: 'transparent',
+    }).background).toBe('transparent')
+  })
+  test('captures from before the background control stay valid, and a recorded one must be named', () => {
+    const generated = {
+      ...layer,
+      kind: 'generated',
+    }
+    expect(parseLayers({
+      ...generated,
+      evidence: createEvidence('a'),
+    }).layers[0].evidence).not.toHaveProperty('background')
+    expect(parseLayers({
+      ...generated,
+      evidence: createEvidence('a', {background: 'transparent'}),
+    }).layers[0].evidence?.background).toBe('transparent')
+    expect(() => parseLayers({
+      ...generated,
+      evidence: createEvidence('a', {background: ''}),
+    })).toThrow()
   })
   test('persisted shot counts must be whole numbers within the supported range', () => {
     const editor = getPersistedEditorState()

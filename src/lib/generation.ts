@@ -16,8 +16,8 @@ import {createId} from './createId.ts'
 import {createDemoImage} from './demo.ts'
 import {findContextMatch} from './generationContext.ts'
 import {getGenerationRegion} from './generationRegion.ts'
-import {blobToDataUrl, encodeCanvas, prepareUpstreamImage} from './image.ts'
-import {parseImageResult, readBoundedBody, validateImageRequest} from './imageApi.ts'
+import {blobToDataUrl, encodeCanvas, normalizeImage, prepareUpstreamImage} from './image.ts'
+import {maxImageResponseBytes, readBoundedBody, readImageResult, validateImageRequest} from './imageApi.ts'
 import {getModel} from './models/index.ts'
 import {getErrorMessage, notify} from './notices.ts'
 import {getOpenRouterHostTitle, openRouterOrigin} from './openRouterAccess.ts'
@@ -502,9 +502,7 @@ async function runShot(task: GenerationTask, inputs: PreparedInputs, job: Job, s
         await response.body?.cancel()
         throw new Error(`Image API request failed (HTTP ${response.status}). Check your key, credit balance and selected model. ${nothingAdded}`)
       }
-      const bytes = await readBoundedBody(response, 64_000_000, signal)
-      const decoder = new TextDecoder
-      const result = parseImageResult(JSON.parse(decoder.decode(bytes)))
+      const result = readImageResult(await readBoundedBody(response, maxImageResponseBytes, signal))
       cost = result.cost
       blob = result.blob
     }
@@ -512,7 +510,13 @@ async function runShot(task: GenerationTask, inputs: PreparedInputs, job: Job, s
     if (!current()) {
       return
     }
-    const raw = await assets.add(blob)
+    // A result keeps its very bytes, unless it lies beyond the decoding limits and is scaled down into them.
+    const output = await normalizeImage(blob)
+    if (!current()) {
+      output.decoded.bitmap.close()
+      return
+    }
+    const raw = await assets.add(output.blob, output.decoded)
     releases.push(assets.pin([raw.id]))
     const actualAspect = raw.width / raw.height
     if (job.target === 'canvas' && Math.abs(Math.log(actualAspect / requestedAspect)) > 0.02) {

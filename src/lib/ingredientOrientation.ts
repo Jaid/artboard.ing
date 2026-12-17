@@ -5,7 +5,7 @@ import type {Ingredient, Layer, ProjectDocument} from './state.ts'
 import {getWorkspaceEpoch} from './actions.ts'
 import {assets} from './assets.ts'
 import {setContentAwareAlignment, supportsContentAwareAlignment} from './contentAware.ts'
-import {createCanvas, createThumbnailDataUrl, encodeCanvas} from './image.ts'
+import {createCanvas, createThumbnailDataUrl, encodeLossless} from './image.ts'
 import {getPixelTransform, getSymmetry, identityOrientation, isIdentitySymmetry, isSameOrientation, swapRectAxes, swapsAxes} from './orientation.ts'
 import {projectStore} from './state.ts'
 import {Store} from './store/index.ts'
@@ -102,8 +102,6 @@ assets.subscribeRelease(id => {
     }
   }
 })
-/** WebP cannot store images with an edge beyond this, so larger ones are kept as PNG */
-const maxWebpEdge = 16_383
 /** Draws the original into its new orientation pixel-exactly and stores the result losslessly. */
 async function createOrientedImage(source: Asset, symmetry: Symmetry): Promise<OrientedImage> {
   if (isIdentitySymmetry(symmetry)) {
@@ -127,9 +125,7 @@ async function createOrientedImage(source: Asset, symmetry: Symmetry): Promise<O
   context.imageSmoothingEnabled = false
   context.setTransform(...transform.matrix)
   context.drawImage(source.bitmap, 0, 0)
-  // Chromium encodes WebP at quality 1 losslessly.
-  const lossless = Math.max(transform.width, transform.height) <= maxWebpEdge
-  const asset = await assets.add(await encodeCanvas(canvas, lossless ? 'webp' : 'png', lossless ? 1 : undefined))
+  const asset = await assets.add(await encodeLossless(canvas))
   const image = {
     assetId: asset.id,
     thumbnail: await createThumbnailDataUrl(asset.bitmap),

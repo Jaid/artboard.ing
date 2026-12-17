@@ -117,13 +117,13 @@ const museImageHook: ModelHook = (body, {aspectRatio}) => ({
  */
 export const modelTraits: ReadonlyArray<ModelTraits> = [
   {
-    // CLIProxyAPI hands image_config and reasoning_effort to Gemini as imageConfig and thinkingLevel, but its quota of 12 images per 5 hours left no room for testing, so these were tested on 2026-12-10 through OpenRouter’s chat endpoint, which takes the same fields: 1:8, 8:1, 4:1 and 21:9 came back exact at 1K (352×2816 to 2816×352 px), 16:9 at 2K was 2720×1530 px and at 4K 5440×3060 px.
+    // CLIProxyAPI hands image_config and reasoning_effort to Gemini as imageConfig and thinkingLevel, but its quota of 12 images per 5 hours left no room for testing, so these were tested on 2026-12-10 through OpenRouter’s chat endpoint, which takes the same fields: 1:8, 8:1, 4:1 and 21:9 came back exact at 1K (352×2816 to 2816×352 px), 16:9 at 2K was 2720×1530 px, at 4K 5440×3060 px and at 8K 10880×6120 px. CLIProxyAPI passes image_size on unchecked (source as of 2026-11-23).
     pattern: '{,*/}gemini-nano-banana-3',
     title: 'Nano Banana 3',
     ratios: ['1:1', '1:4', '1:8', '2:3', '3:2', '3:4', '4:1', '4:3', '4:5', '5:4', '8:1', '9:16', '16:9', '21:9'],
-    // 8K (10880×6120 px at 16:9) exceeds the 64 MP decoding limit. Of the thinking levels, only minimal (300 thinking tokens, 5 s) and high (1600, 10 s) differ; low, medium and xhigh think like high.
+    // Of the thinking levels, only minimal (300 thinking tokens, 5 s) and high (1600, 10 s) differ; low, medium and xhigh think like high.
     controls: {
-      resolution: ['1K', '2K', '4K'],
+      resolution: ['1K', '2K', '4K', '8K'],
       quality: ['minimal', 'high'],
     },
     hook: geminiThinkingHook,

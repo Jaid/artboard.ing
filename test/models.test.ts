@@ -1,11 +1,13 @@
 import {describe, expect, test} from 'bun:test'
 
-import {parseImageResult, readBoundedBody, validateImageRequest} from '#src/lib/imageApi.ts'
+import {fitWithinLimits, MAX_PIXELS} from '#src/lib/image.ts'
+import {base64PartLength, decodeBase64Parts, maxImageResponseBytes, parseImageResult, readBoundedBody, readImageResult, validateImageRequest} from '#src/lib/imageApi.ts'
 import catalog from '#src/lib/models/catalog.json'
 import {defaultModel, describeModel, findModel, getModel, models, parseImageCatalog, pickListedModels} from '#src/lib/models/index.ts'
 import {findModelTraits, getGptImageSize, getMuseImageSize, modelTraits} from '#src/lib/models/modelTraits.ts'
 import {isRatioString, parseRatio} from '#src/lib/ratio.ts'
 
+const encoder = new TextEncoder
 const findEndpointRatios = (modelId: string) => findModelTraits(modelId)?.ratios
 /** Meta counts each edge of a Muse Image 2.0 size rounded up to a multiple of 16. */
 const fitsMuseImageBudget = (width: number, height: number) => Math.ceil(width / 16) * 16 * Math.ceil(height / 16) * 16 <= 4_608_000
@@ -28,23 +30,31 @@ describe('models', () => {
     expect(findEndpointRatios('gemini-3.1-flash-image')).toBeUndefined()
     expect(findEndpointRatios('gemini-3.1-flash-lite-image')).toBeUndefined()
   })
-  test('Nano Banana 3 offers the decodable resolutions and the thinking levels that differ', () => {
+  test('Nano Banana 3 offers every resolution and the thinking levels that differ', () => {
     expect(findModelTraits('gemini-nano-banana-3')?.controls).toEqual({
-      resolution: ['1K', '2K', '4K'],
+      resolution: ['1K', '2K', '4K', '8K'],
       quality: ['minimal', 'high'],
     })
     expect(findModelTraits('gemini-nano-banana-3')?.hook?.({quality: 'minimal'}, {quality: 'minimal'})).toEqual({reasoning_effort: 'minimal'})
   })
-  test('resolution tiers beyond the decoding limit are not offered, even if the catalog lists them', () => {
+  test('Nano Banana 3 offers 8K, whose answers keep their very bytes within the decoding limit', () => {
     const nanoBanana = getModel('google/gemini-nano-banana-3')
-    expect(catalog.data.find(row => row.id === nanoBanana.id)?.supported_parameters.resolution?.values).toContain('8K')
-    expect(nanoBanana.resolutions).toEqual(['1K', '2K', '4K'])
-    expect(nanoBanana.getRequestOptions({resolution: '8K'})).toEqual({resolution: '4K'})
-    expect(() => validateImageRequest({
+    expect(nanoBanana.resolutions).toEqual(['1K', '2K', '4K', '8K'])
+    expect(nanoBanana.getRequestOptions({resolution: '8K'}).resolution).toBe('8K')
+    expect(validateImageRequest({
       ...request,
       model: nanoBanana.id,
       resolution: '8K',
-    })).toThrow('Unsupported resolution')
+    }).resolution).toBe('8K')
+    // 10,880 × 6,120 px, as Nano Banana 3 answered at 8K for 16:9 on 2026-12-10
+    expect(10_880 * 6120).toBeLessThanOrEqual(MAX_PIXELS)
+    expect(fitWithinLimits({
+      width: 10_880,
+      height: 6120,
+    })).toEqual({
+      width: 10_880,
+      height: 6120,
+    })
   })
   test('Grok Imagine Image 2.0 exposes only ratios verified through CLIProxyAPI', () => {
     const ratios = ['1:1', '3:4', '4:3', '9:16', '16:9', '2:3', '3:2', '9:20', '20:9'] as const
@@ -287,6 +297,46 @@ describe('Image API responses', () => {
   })
   test('a chat completion is not accepted', () => {
     expect(() => parseImageResult({choices: [{message: {images: []}}]})).toThrow()
+  })
+  test('an answer may carry an 8K PNG', () => {
+    // An uncompressed RGBA image of 10,880 × 6,120 px, the size Nano Banana 3 answers at 8K for 16:9, is the most such a PNG takes.
+    expect(maxImageResponseBytes).toBeGreaterThan(Math.ceil(10_880 * 6120 * 4 / 3) * 4)
+  })
+  test('the image of an answer is decoded straight from its bytes, wherever its key is and however it is spaced', async () => {
+    const image = crypto.getRandomValues(new Uint8Array(3000))
+    for (const json of [
+      JSON.stringify({
+        data: [{
+          b64_json: image.toBase64(),
+          media_type: 'image/webp',
+        }],
+        usage: {cost: 0.03},
+      }),
+      `{"usage": {"cost": 0.03}, "data": [{"media_type": "image/webp", "b64_json" :\n "${image.toBase64()}"}]}`,
+    ]) {
+      const {blob, cost} = readImageResult(encoder.encode(json))
+      expect(await blob.bytes()).toEqual(image)
+      expect(blob.type).toBe('image/webp')
+      expect(cost).toBe(0.03)
+    }
+  })
+  test('an answer whose base64 is escaped is parsed the usual way', async () => {
+    const image = Uint8Array.of(0xFB, 0xFF, 0xBF)
+    expect(image.toBase64()).toBe('+/+/')
+    const {blob} = readImageResult(encoder.encode(String.raw`{"data":[{"b64_json":"+\/+\/"}]}`))
+    expect(await blob.bytes()).toEqual(image)
+  })
+  test('invalid or empty base64 is refused', () => {
+    for (const value of ['AQ!D', 'AQ==AQID', '']) {
+      expect(() => readImageResult(encoder.encode(JSON.stringify({data: [{b64_json: value}]})))).toThrow('invalid image data')
+    }
+  })
+  test('base64 is decoded in parts, and only the last one may end in padding', () => {
+    const image = crypto.getRandomValues(new Uint8Array(1000))
+    const encoded = encoder.encode(image.toBase64())
+    expect(decodeBase64Parts(encoded, 8)).toEqual(image)
+    expect(decodeBase64Parts(encoded, base64PartLength)).toEqual(image)
+    expect(() => decodeBase64Parts(encoder.encode('AQ==AQID'), 4)).toThrow('invalid image data')
   })
   test('oversized streamed bodies are canceled', async () => {
     let canceled = false

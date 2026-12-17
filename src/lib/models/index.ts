@@ -34,8 +34,6 @@ const titles: Record<string, string> = {
   'bytedance-seed/seedream-5-0-lite': 'Seedream Lite',
   'bytedance-seed/seedream-5-0-pro': 'Seedream Pro',
 }
-/** Resolution tiers whose answers exceed the 64 MP decoding limit (MAX_PIXELS), like the 10880×6120 px Nano Banana 3 returned at 8K for 16:9 (2026-12-10), so they would be paid for and then rejected. */
-const undecodableResolutions: ReadonlySet<string> = new Set(['8K'])
 
 /** Treat discovery data as untrusted. Absence in this catalog is not a claim about account access. */
 export function parseImageCatalog(value: unknown): Array<ImageCatalogEntry> {
@@ -119,7 +117,7 @@ class CatalogImageModel extends ImageModel {
     return getEndpointTraits(this)?.controls?.quality ?? values(this.id, 'quality')
   }
   get resolutions(): ReadonlyArray<string> {
-    return getEndpointTraits(this)?.controls?.resolution ?? values(this.id, 'resolution').filter(resolution => !undecodableResolutions.has(resolution))
+    return getEndpointTraits(this)?.controls?.resolution ?? values(this.id, 'resolution')
   }
   get title(): string {
     return getTraits(this)?.title ?? this.catalogTitle

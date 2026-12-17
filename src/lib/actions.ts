@@ -11,7 +11,7 @@ import {assets} from './assets.ts'
 import {getContentBounds, isBackgroundLayer} from './composite.ts'
 import {getGenerationRegion} from './generationRegion.ts'
 import {containSize, coverRect, rectCenter, rectFromCenter, sizeFromArea} from './geometry.ts'
-import {createThumbnailDataUrl, looksLikeImage, normalizeImportedImage} from './image.ts'
+import {createThumbnailDataUrl, looksLikeImage, normalizeImage} from './image.ts'
 import {getModel} from './models/index.ts'
 import {getModelSettings, saveModelSettings} from './models/settings.ts'
 import {getErrorMessage, notify} from './notices.ts'
@@ -257,7 +257,7 @@ export const importLayers = async (files: ReadonlyArray<File>, worldPoint?: Poin
   let offset = 0
   for (const file of images) {
     try {
-      const {blob, decoded} = await normalizeImportedImage(file)
+      const {blob, decoded} = await normalizeImage(file)
       if (epoch !== workspaceEpoch) {
         decoded.bitmap.close()
         return
@@ -336,7 +336,7 @@ export const addIngredients = async (files: ReadonlyArray<File>) => {
   const added: Array<Ingredient> = []
   for (const file of images) {
     try {
-      const {blob, decoded} = await normalizeImportedImage(file)
+      const {blob, decoded} = await normalizeImage(file)
       if (epoch !== workspaceEpoch) {
         decoded.bitmap.close()
         return []

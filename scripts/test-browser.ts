@@ -3,6 +3,7 @@ import type {HTTPRequest, KeyInput, Page} from 'puppeteer-core'
 
 import assert from 'node:assert/strict'
 import {resolve as resolvePath} from 'node:path'
+import {deflateSync} from 'node:zlib'
 
 import puppeteer from 'puppeteer-core'
 import {createServer, preview as previewBuild} from 'vite'
@@ -67,13 +68,40 @@ const cors = {
   'Access-Control-Allow-Headers': 'authorization, content-type',
   'Access-Control-Allow-Methods': 'GET, POST',
 }
-const output = () => JSON.stringify({
+const output = (image = redPng) => JSON.stringify({
   data: [{
-    b64_json: redPng.toBase64(),
+    b64_json: image.toBase64(),
     media_type: 'image/png',
   }],
   usage: {cost: 0.025},
 })
+/** an RGBA PNG with a gradient, stored without compression, so it is as large as a PNG of its size gets */
+const createUncompressedPng = (width: number, height: number) => {
+  const stride = width * 4 + 1
+  const pixels = new Uint8Array(stride * height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const offset = y * stride + 1 + x * 4
+      pixels.set([x & 0xFF, y & 0xFF, (x ^ y) & 0xFF, 0xFF], offset)
+    }
+  }
+  const chunk = (type: string, data: Uint8Array) => {
+    const bytes = new Uint8Array(12 + data.length)
+    const view = new DataView(bytes.buffer)
+    view.setUint32(0, data.length)
+    bytes.set(Buffer.from(type, 'ascii'), 4)
+    bytes.set(data, 8)
+    view.setUint32(8 + data.length, Bun.hash.crc32(bytes.subarray(4, 8 + data.length)))
+    return bytes
+  }
+  const header = new Uint8Array(13)
+  const view = new DataView(header.buffer)
+  view.setUint32(0, width)
+  view.setUint32(4, height)
+  header.set([8, 6], 8)
+  const parts = [new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk('IHDR', header), chunk('IDAT', deflateSync(pixels, {level: 0})), chunk('IEND', new Uint8Array)]
+  return new Uint8Array(Buffer.concat(parts))
+}
 const respond = async (request: HTTPRequest) => {
   try {
     await request.respond({
@@ -2303,7 +2331,7 @@ try {
     })
     await target.goto(url, {waitUntil: 'networkidle0'})
     await ready(target)
-    assert.deepEqual(await settings(), [nano, '4K', 'high'])
+    assert.deepEqual(await settings(), [nano, '8K', 'high'])
     await target.select('select[aria-label="Resolution"]', '1K')
     await target.select('select[aria-label="Quality"]', 'minimal')
     await selectModel(sunburst)
@@ -2381,6 +2409,66 @@ try {
     assert.equal(keyed.disabled, false)
     assert.equal(keyed.sent.find(item => item.path === '/api/v1/images')?.authorization, `Bearer ${testKey}`)
     assert.equal(requests.length, requestsBefore, 'Nothing goes to OpenRouter itself while another host is set')
+  })
+  await check('Large 4K answers land without recoding', async () => {
+    // 4096×4096 px take 67 mb as an uncompressed PNG, beyond both the former 40 mb decoding limit and, in base64, the former 64 mb answer limit. Such an answer is too large for request interception, so a local OpenRouter stand-in serves it.
+    const large = createUncompressedPng(4096, 4096)
+    assert.ok(large.length > 64_000_000)
+    const answer = output(large)
+    const received: Array<ImageRequest> = []
+    const host = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const {pathname} = new URL(request.url)
+        if (request.method === 'OPTIONS') {
+          return new Response(null, {
+            status: 204,
+            headers: cors,
+          })
+        }
+        if (pathname === '/api/v1/images/models') {
+          return Response.json(catalog, {headers: cors})
+        }
+        if (pathname !== '/api/v1/images') {
+          return new Response(null, {
+            status: 404,
+            headers: cors,
+          })
+        }
+        received.push(await request.json() as ImageRequest)
+        return new Response(answer, {headers: {
+          ...cors,
+          'Content-Type': 'application/json',
+        }})
+      },
+    })
+    try {
+      await using context = await browser.createBrowserContext()
+      const target = await context.newPage()
+      await wire(target)
+      await target.goto(`${appOrigin}/?debug=true&openrouter_host=http://127.0.0.1:${host.port}&openrouter_key=${testKey}`, {waitUntil: 'networkidle0'})
+      await ready(target)
+      const landed = await target.evaluate(async () => {
+        const h = globalThis.artboarding!
+        h.editorStore.set({
+          demoMode: false,
+          prompt: 'A detailed mural',
+        })
+        await h.generate()
+        const layer = h.projectStore.state.layers.at(-1)
+        const asset = layer ? h.assets.get(layer.assetId) : undefined
+        return {
+          errors: h.editorStore.state.jobs.map(job => job.error ?? job.status),
+          width: asset?.width ?? 0,
+          height: asset?.height ?? 0,
+          size: asset?.blob.size ?? 0,
+        }
+      })
+      assert.deepEqual(landed.errors, [])
+      assert.deepEqual([landed.width, landed.height, landed.size], [4096, 4096, large.length], 'The answer keeps its very bytes')
+    } finally {
+      await host.stop(true)
+    }
   })
   assert.deepEqual(errors, [], 'No unexpected browser JavaScript errors are allowed.')
   console.log(`Browser checks: ${checks.length} passed. All provider responses were deterministic mocks; no billable calls were made.`)

@@ -6,8 +6,8 @@ export type DecodedImage = Size & {
 
 export type ImageFormat = 'jpeg' | 'png' | 'webp'
 
-/** Import these formats unchanged so their original bytes can also be used as input references. */
-const upstreamMediaTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
+/** formats every image endpoint takes; imports in them keep their original bytes, which can then be sent as they are */
+export const upstreamMediaTypes: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const extensionMediaTypes: Record<string, string> = {
   avif: 'image/avif',
   bmp: 'image/bmp',
@@ -38,10 +38,28 @@ export const getMediaType = (file: Blob & {name?: string}) => {
 export const looksLikeImage = (file: Blob & {name?: string}) => getMediaType(file).startsWith('image/')
 
 export const MAX_EDGE = 16_384
-export const MAX_PIXELS = 64_000_000
+/** 8192², the budget Nano Banana 3 renders 8K in, like 10,880 × 6,120 px for 16:9, so those answers keep their very bytes; also 16,384 × 4,096 px */
+export const MAX_PIXELS = 67_108_864
+/** WebP cannot store images with an edge beyond this */
+export const MAX_WEBP_EDGE = 16_383
 export function validateDimensions(width: number, height: number) {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 || width > MAX_EDGE || height > MAX_EDGE || width * height > MAX_PIXELS) {
-    throw new Error('This image exceeds the 64-megapixel or 16,384-pixel edge limit. Choose a smaller export scale or frame.')
+    throw new Error('This image exceeds the 67-megapixel or 16,384-pixel edge limit. Choose a smaller export scale or frame.')
+  }
+}
+/** the largest size of the same shape within an edge and a pixel limit; a size within both stays as it is */
+export const fitWithinLimits = (size: Size, maxEdge = MAX_EDGE, maxPixels = MAX_PIXELS): Size => {
+  const scale = Math.min(1, maxEdge / Math.max(size.width, size.height), Math.sqrt(maxPixels / (size.width * size.height)))
+  if (scale >= 1) {
+    return {
+      width: size.width,
+      height: size.height,
+    }
+  }
+  // Rounding down keeps both limits.
+  return {
+    width: Math.max(1, Math.floor(size.width * scale)),
+    height: Math.max(1, Math.floor(size.height * scale)),
   }
 }
 export const createCanvas = (width: number, height: number) => {
@@ -76,28 +94,32 @@ const rasterizeSvg = async (blob: Blob) => {
       height = fallbackVectorSize
     }
     const longSide = Math.max(width, height)
-    // Vector graphics often declare tiny intrinsic sizes, so they get rasterized at a useful resolution.
+    // Vector graphics often declare tiny intrinsic sizes, so they get rasterized at a useful resolution, and huge ones at the largest the decoding limits allow.
     if (longSide < fallbackVectorSize) {
       const scale = fallbackVectorSize / longSide
       width = Math.round(width * scale)
       height = Math.round(height * scale)
     }
-    validateDimensions(width, height)
-    return await createImageBitmap(image, {
-      resizeWidth: width,
-      resizeHeight: height,
-      resizeQuality: 'high',
+    const size = fitWithinLimits({
+      width,
+      height,
     })
+    // createImageBitmap returns a blank bitmap for an SVG without natural dimensions, like one with just a viewBox, while drawing renders it at the target size.
+    const canvas = createCanvas(size.width, size.height)
+    getContext(canvas).drawImage(image, 0, 0, canvas.width, canvas.height)
+    return canvas.transferToImageBitmap()
   } finally {
     URL.revokeObjectURL(url)
   }
 }
+const decodeBitmap = (blob: Blob) => (blob.type === 'image/svg+xml' ? rasterizeSvg(blob) : createImageBitmap(blob))
 
+/**
+ * Decodes an image of the project, refusing one beyond the decoding limits.
+ * There is no limit on the file size: the pixels decide the memory a bitmap takes, and an uncompressed 67-megapixel image alone has 268 mb.
+ */
 export const decodeImage = async (blob: Blob): Promise<DecodedImage> => {
-  if (blob.size > 40_000_000) {
-    throw new Error('Choose a source image smaller than 40 mb.')
-  }
-  const bitmap = await (blob.type === 'image/svg+xml' ? rasterizeSvg(blob) : createImageBitmap(blob))
+  const bitmap = await decodeBitmap(blob)
   try {
     validateDimensions(bitmap.width, bitmap.height)
   } catch (error) {
@@ -115,6 +137,9 @@ export const encodeCanvas = (canvas: OffscreenCanvas, format: ImageFormat = 'png
   type: `image/${format}`,
   quality,
 })
+
+/** Encodes as WebP, which Chromium encodes losslessly at quality 1, or as PNG where an edge is too long for WebP. */
+export const encodeLossless = (canvas: OffscreenCanvas) => (Math.max(canvas.width, canvas.height) <= MAX_WEBP_EDGE ? encodeCanvas(canvas, 'webp', 1) : encodeCanvas(canvas))
 
 export const fitWithin = (size: Size, maxSide: number): Size => {
   const longSide = Math.max(size.width, size.height)
@@ -142,25 +167,41 @@ export const drawScaled = (bitmap: ImageBitmap, size: Size, background?: string)
   return canvas
 }
 
-/** Normalizes an imported file into a blob that is safe to store and display as a layer. */
-export const normalizeImportedImage = async (file: Blob & {name?: string}) => {
+/**
+ * Prepares an image that enters the project – an import or a generated result – to be stored and displayed as a layer.
+ * PNG, JPEG and WebP keep their original bytes. Other formats are recoded losslessly, and an image beyond the decoding limits is scaled down to the largest size within them instead of being refused.
+ */
+export const normalizeImage = async (file: Blob & {name?: string}) => {
   const mediaType = getMediaType(file)
   const typed = file.type === mediaType ? file : new Blob([file], {type: mediaType})
-  const decoded = await decodeImage(typed)
-  if (upstreamMediaTypes.has(mediaType)) {
+  const bitmap = await decodeBitmap(typed)
+  const size = fitWithinLimits(bitmap)
+  if (upstreamMediaTypes.has(mediaType) && size.width === bitmap.width && size.height === bitmap.height) {
+    try {
+      validateDimensions(bitmap.width, bitmap.height)
+    } catch (error) {
+      bitmap.close()
+      throw error
+    }
+    const decoded: DecodedImage = {
+      bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+    }
     return {
       blob: typed,
       decoded,
     }
   }
+  let blob: Blob
   try {
-    const blob = await encodeCanvas(drawScaled(decoded.bitmap, decoded), 'webp', 1)
-    return {
-      blob,
-      decoded: await decodeImage(blob),
-    }
+    blob = await encodeLossless(drawScaled(bitmap, size))
   } finally {
-    decoded.bitmap.close()
+    bitmap.close()
+  }
+  return {
+    blob,
+    decoded: await decodeImage(blob),
   }
 }
 

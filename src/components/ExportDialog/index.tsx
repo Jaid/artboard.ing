@@ -128,7 +128,7 @@ function CanvasExport() {
     {plan && <Dimensions height={plan.height} width={plan.width} />}
     {!plan && !planError && <p role='status'>There is no visible artwork to export yet.</p>}
     {planError && <p role='alert'>{planError}</p>}
-    {plan?.limited && <div className={css.warning}><p>Full detail needs {plan.requestedWidth.toLocaleString()} × {plan.requestedHeight.toLocaleString()} px. This exceeds the 64-megapixel or 16,384-pixel edge limit.</p><label><input checked={allowDownsample} type='checkbox' onChange={event => setAllowDownsample(event.currentTarget.checked)} />Allow the reduced dimensions shown above</label></div>}
+    {plan?.limited && <div className={css.warning}><p>Full detail needs {plan.requestedWidth.toLocaleString()} × {plan.requestedHeight.toLocaleString()} px. This exceeds the 67-megapixel or 16,384-pixel edge limit.</p><label><input checked={allowDownsample} type='checkbox' onChange={event => setAllowDownsample(event.currentTarget.checked)} />Allow the reduced dimensions shown above</label></div>}
     <ExportActions busyText='Rendering native-resolution artwork…' disabled={!plan || plan.limited && !allowDownsample} source={source} />
   </>
 }

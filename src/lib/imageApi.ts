@@ -1,3 +1,4 @@
+import {MAX_PIXELS} from './image.ts'
 import {isRecord} from './isRecord.ts'
 import {findModel} from './models/index.ts'
 
@@ -14,6 +15,19 @@ export type ImageRequest = {
   resolution?: string
 }
 const imageDataPattern = /^data:image\/(?:jpeg|png|webp);base64,[+/0-9A-Za-z]+={0,2}$/
+/** the most bytes a returned image can sensibly have: 8-bit RGBA at the 67-megapixel decoding limit, uncompressed, which is what an 8K PNG takes at most */
+export const maxImageBytes = MAX_PIXELS * 4
+const maxImageBase64Length = Math.ceil(maxImageBytes / 3) * 4
+/** an Image API answer is the image in base64 along with a little JSON */
+export const maxImageResponseBytes = maxImageBase64Length + 1_000_000
+const base64Pattern = /^[+/0-9A-Za-z]+={0,2}$/
+/** characters of base64 decoded at once, a multiple of 4, so only the last part can end in padding */
+export const base64PartLength = 4 * 1024 * 1024
+const base64PartPattern = /^[+/0-9A-Za-z]+$/
+const textEncoder = new TextEncoder
+const base64Key = textEncoder.encode('"b64_json"')
+const jsonWhitespace: ReadonlySet<number | undefined> = new Set([0x20, 0x09, 0x0A, 0x0D])
+const isJsonWhitespace = (byte: number | undefined) => jsonWhitespace.has(byte)
 
 /** Builds the Image API request from its allowlisted fields only, failing before dispatch on anything the model does not support. Input images must be embedded; remote URLs are never sent. */
 export function validateImageRequest(value: unknown): ImageRequest {
@@ -59,12 +73,14 @@ export function validateImageRequest(value: unknown): ImageRequest {
   return request
 }
 
-export function parseImageResult(value: unknown) {
+/** Validates a parsed Image API answer. `image` holds the bytes of an image already decoded from it, whose base64 the answer then leaves empty. */
+export function parseImageResult(value: unknown, image?: Uint8Array<ArrayBuffer>) {
   if (!isRecord(value) || !Array.isArray(value.data) || !value.data.length) {
     throw new Error('The Image API returned no generated image.')
   }
   const item: unknown = value.data[0]
-  if (!isRecord(item) || typeof item.b64_json !== 'string' || !item.b64_json || item.b64_json.length > 86_000_000 || !/^[+/0-9A-Za-z]+={0,2}$/.test(item.b64_json)) {
+  const valid = isRecord(item) && typeof item.b64_json === 'string' && (image ? image.length > 0 && !item.b64_json : Boolean(item.b64_json) && item.b64_json.length <= maxImageBase64Length && base64Pattern.test(item.b64_json))
+  if (!valid) {
     throw new Error('The Image API returned invalid image data.')
   }
   const type = item.media_type ?? 'image/png'
@@ -73,9 +89,83 @@ export function parseImageResult(value: unknown) {
   }
   const cost = isRecord(value.usage) ? value.usage.cost : undefined
   return {
-    blob: new Blob([Uint8Array.fromBase64(item.b64_json)], {type}),
+    blob: new Blob([image ?? Uint8Array.fromBase64(item.b64_json as string)], {type}),
     cost: typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined,
   }
+}
+
+/** where the base64 of the first image lies in the bytes of an answer, if it is written plainly, without escapes */
+const findBase64 = (bytes: Uint8Array) => {
+  let key = bytes.indexOf(base64Key[0])
+  while (key >= 0 && !base64Key.every((byte, index) => bytes[key + index] === byte)) {
+    key = bytes.indexOf(base64Key[0], key + 1)
+  }
+  if (key < 0) {
+    return
+  }
+  let offset = key + base64Key.length
+  while (isJsonWhitespace(bytes[offset])) {
+    offset++
+  }
+  if (bytes[offset] !== 0x3A) {
+    return
+  }
+  offset++
+  while (isJsonWhitespace(bytes[offset])) {
+    offset++
+  }
+  if (bytes[offset] !== 0x22) {
+    return
+  }
+  const start = offset + 1
+  const end = bytes.indexOf(0x22, start)
+  if (end === -1 || end - start > maxImageBase64Length || bytes.subarray(start, end).includes(0x5C)) {
+    return
+  }
+  return {
+    start,
+    end,
+  }
+}
+/** Decodes base64 part by part, so no string longer than a part is ever made. */
+export const decodeBase64Parts = (bytes: Uint8Array, partLength = base64PartLength) => {
+  const decoder = new TextDecoder
+  const parts: Array<Uint8Array> = []
+  let length = 0
+  for (let offset = 0; offset < bytes.length; offset += partLength) {
+    const text = decoder.decode(bytes.subarray(offset, offset + partLength))
+    const last = offset + partLength >= bytes.length
+    if (!(last ? base64Pattern : base64PartPattern).test(text)) {
+      throw new Error('The Image API returned invalid image data.')
+    }
+    const part = Uint8Array.fromBase64(text)
+    parts.push(part)
+    length += part.length
+  }
+  const image = new Uint8Array(length)
+  let offset = 0
+  for (const part of parts) {
+    image.set(part, offset)
+    offset += part.length
+  }
+  return image
+}
+
+/**
+ * Reads the bytes of an Image API answer.
+ *
+ * The image is decoded straight from the bytes, part by part. Decoding the whole answer as text instead would make strings as long as the base64 of the image – hundreds of megabytes at 8K, twice over, in the JavaScript heap of the tab, for every shot at once. An answer whose base64 is not written plainly is parsed the usual way.
+ */
+export function readImageResult(bytes: Uint8Array) {
+  const decoder = new TextDecoder
+  const range = findBase64(bytes)
+  if (range) {
+    const image = decodeBase64Parts(bytes.subarray(range.start, range.end))
+    // The answer without its base64 is small.
+    const rest = decoder.decode(bytes.subarray(0, range.start)) + decoder.decode(bytes.subarray(range.end))
+    return parseImageResult(JSON.parse(rest), image)
+  }
+  return parseImageResult(JSON.parse(decoder.decode(bytes)))
 }
 
 export async function readBoundedBody(response: Response, limit: number, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {

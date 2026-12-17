@@ -70,15 +70,15 @@ describe('asset registry', () => {
     registry.subscribe(listener)
     const close = jest.fn()
     const decoded = createDecoded(close)
-    const oversized = new Blob([new Uint8Array(40_000_001)], {type: 'image/png'})
+    const broken = new Blob([new Uint8Array(8)], {type: 'image/png'})
     await expect(registry.addAll([{
       blob: createBlob(),
       decoded,
       id: 'fine',
     }, {
-      blob: oversized,
-      id: 'oversized',
-    }])).rejects.toThrow('40 mb')
+      blob: broken,
+      id: 'broken',
+    }])).rejects.toThrow()
     expect(registry.has('fine')).toBe(false)
     expect(listener).not.toHaveBeenCalled()
     // A bitmap handed in stays the caller’s to close.

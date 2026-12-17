@@ -8,6 +8,7 @@ import {encodeCanvas} from './image.ts'
 import {defaultInputLimits} from './models/index.ts'
 import {openPortableProject, serializeProject} from './portableProject.ts'
 import {editorStore, projectStore} from './state.ts'
+import {detectTransparency} from './transparency/index.ts'
 import {encodeUpstreamImages} from './upstreamImages.ts'
 import {captureCanvasSnapshot, newProject} from './workspaceIO.ts'
 
@@ -28,6 +29,7 @@ export const debugHandle = {
   serializeProject,
   flushAutosave,
   persistenceStore,
+  detectTransparency,
   defaultInputLimits,
   encodeUpstreamImages,
   previewRequest: async () => {

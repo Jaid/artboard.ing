@@ -1,0 +1,48 @@
+.picker
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  justify-content: center
+  gap: 6px
+
+.label
+  margin-right: 4px
+  font-size: 10px
+  font-weight: 500
+  letter-spacing: 0.04em
+  text-transform: uppercase
+  color: var(--muted)
+  cursor: help
+
+// The inner edge keeps black swatches visible in dark mode and white ones in light mode; the ring around the chosen one leaves a gap in the panel color.
+.swatch, .custom
+  flex: none
+  width: 20px
+  height: 20px
+  padding: 0
+  border: 0
+  box-shadow: inset 0 0 0 1px rgb(128 128 128 / 50%)
+  &:focus-visible
+    outline-offset: 4px
+
+.swatch
+  border-radius: 50%
+  background: var(--swatch)
+  &[data-checkerboard]
+    background: repeating-conic-gradient(#7777 0 25%, transparent 0 50%) 0 0 / 10px 10px
+  &[aria-pressed=true]
+    box-shadow: inset 0 0 0 1px rgb(128 128 128 / 50%), 0 0 0 2px var(--panel), 0 0 0 4px #bd9854
+
+.custom
+  margin-left: 4px
+  border-radius: 5px
+  background: transparent
+  overflow: hidden
+  cursor: pointer
+  &::-webkit-color-swatch-wrapper
+    padding: 0
+  &::-webkit-color-swatch
+    border: 0
+    border-radius: 5px
+  &[data-active=true]
+    box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px #bd9854

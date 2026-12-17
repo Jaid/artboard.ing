@@ -392,12 +392,14 @@ try {
     await page.waitForFunction(() => globalThis.artboarding?.projectStore.state.ingredients.length === 3)
     await pickViaMenu('Import images to canvas…', 'test/fixtures/red.jxl')
     await page.waitForFunction(() => globalThis.artboarding?.projectStore.state.layers.length === 2)
-    const formats = await page.evaluate(() => {
+    const formats = await page.evaluate(async () => {
       const h = globalThis.artboarding!
       const doc = h.projectStore.state
+      const svg = h.assets.require(doc.ingredients[2].assetId).blob
       return {
         jxl: h.assets.require(doc.layers[1].assetId).blob.type,
-        svg: h.assets.require(doc.ingredients[2].assetId).blob.type,
+        svg: svg.type,
+        svgTransparent: await h.detectTransparency(svg),
         ids: doc.ingredients.map(item => item.index),
         kinds: doc.ingredients.map(item => item.kind),
       }
@@ -405,6 +407,7 @@ try {
     // Canvas imports are numbered right away, not only once they are referenced.
     assert.equal(formats.jxl, 'image/webp')
     assert.equal(formats.svg, 'image/webp')
+    assert.equal(formats.svgTransparent, false, 'The white background of the SVG, which only has a viewBox, survives its rasterization')
     assert.deepEqual(formats.ids, [1, 2, 3, 4])
     assert.equal(await page.$$eval('[data-testid="ingredient"]', nodes => nodes.length), 4)
     const indices = await page.$$eval('[data-testid="ingredient"]', nodes => nodes.map(node => (node as HTMLElement).dataset.index ?? ''))
@@ -682,6 +685,90 @@ try {
     await page.mouse.click(5, 5)
     await page.waitForFunction(() => !document.querySelector('[data-testid="collection-dialog"][open]'))
     assert.equal(await page.evaluate(() => globalThis.artboarding!.editorStore.state.prompt), promptBefore)
+  })
+  await check('Transparent collection images are recognized and offer a remembered backdrop in their details', async () => {
+    // The worker reads huge images in strips, so a single translucent pixel in the last row has to count as well.
+    const detected = await page.evaluate(async () => {
+      const h = globalThis.artboarding!
+      const detect = async (type: string, {filled = true, hole = false} = {}) => {
+        // A canvas encodes to PNG with an alpha channel, whether it uses it or not.
+        const canvas = new OffscreenCanvas(3000, 2000)
+        const context = canvas.getContext('2d')!
+        if (filled) {
+          context.fillStyle = '#4080c0'
+          context.fillRect(0, 0, canvas.width, canvas.height)
+        }
+        if (hole) {
+          context.clearRect(canvas.width - 1, canvas.height - 1, 1, 1)
+        }
+        return h.detectTransparency(await canvas.convertToBlob({type}))
+      }
+      return {
+        opaqueRgba: await detect('image/png'),
+        lastPixel: await detect('image/png', {hole: true}),
+        webp: await detect('image/webp', {filled: false}),
+        jpeg: await detect('image/jpeg', {filled: false}),
+      }
+    })
+    assert.deepEqual(detected, {
+      opaqueRgba: false,
+      lastPixel: true,
+      webp: true,
+      jpeg: false,
+    })
+    const added = await page.evaluate(async () => {
+      const h = globalThis.artboarding!
+      const canvas = new OffscreenCanvas(640, 400)
+      const context = canvas.getContext('2d')!
+      context.strokeStyle = '#d04080'
+      context.lineWidth = 6
+      context.strokeRect(40, 40, 560, 320)
+      const file = new File([await canvas.convertToBlob({type: 'image/png'})], 'wireframe.png', {type: 'image/png'})
+      const before = new Set(h.projectStore.state.ingredients.map(item => item.id))
+      await h.actions.addIngredients([file])
+      return h.projectStore.state.ingredients.find(item => !before.has(item.id))!
+    })
+    await page.click(`[data-testid="ingredient"][data-index="${added.index}"] button`)
+    await page.waitForSelector('[data-testid="collection-dialog"][open] [data-testid="backdrop-picker"]')
+    const backdrop = () => page.$eval('[data-testid="collection-dialog-picture"]', node => getComputedStyle(node).backgroundColor)
+    const layout = () => page.evaluate(() => {
+      const dialog = document.querySelector('[data-testid="collection-dialog"]')!
+      const picture = dialog.querySelector('[data-testid="collection-dialog-picture"]')!.getBoundingClientRect()
+      const picker = dialog.querySelector('[data-testid="backdrop-picker"]')!.getBoundingClientRect()
+      const figure = dialog.querySelector('figure')!.getBoundingClientRect()
+      return {
+        below: picker.top >= picture.bottom,
+        inside: picker.bottom <= figure.bottom && picker.left >= figure.left && picker.right <= figure.right,
+        large: picture.width > 400,
+      }
+    })
+    assert.deepEqual(await layout(), {
+      below: true,
+      inside: true,
+      large: true,
+    }, 'The picker sits below the still large picture')
+    assert.equal(await page.$eval('[data-testid="backdrop-picker"] [aria-pressed="true"]', node => node.getAttribute('title')), 'Checkerboard')
+    await page.click('[data-testid="backdrop-picker"] button[title="White"]')
+    assert.equal(await backdrop(), 'rgb(255, 255, 255)')
+    assert.equal(await page.evaluate(() => localStorage.getItem('artboarding:backdrop')), '#ffffff')
+    await page.screenshot({path: 'out/test/screenshots/collection-dialog-transparent.png'})
+    // An opaque image offers no backdrops; its picture keeps the chosen one behind it.
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await page.waitForFunction(() => document.querySelector('[data-testid="collection-dialog"] h2 > span')?.textContent === '2')
+    await settle()
+    assert.equal(await page.$('[data-testid="backdrop-picker"]'), null, 'The opaque PNG offers no backdrops')
+    assert.equal(await backdrop(), 'rgb(255, 255, 255)')
+    // Back at the transparent image, its finding is known at once.
+    await page.keyboard.press('ArrowDown')
+    await page.waitForFunction(index => document.querySelector('[data-testid="collection-dialog"] h2 > span')?.textContent === String(index), {}, added.index)
+    assert.notEqual(await page.$('[data-testid="backdrop-picker"]'), null)
+    await page.click('[data-testid="backdrop-picker"] button[title="Checkerboard"]')
+    assert.equal(await backdrop(), 'rgba(0, 0, 0, 0)')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('[data-testid="collection-dialog"][open]'))
+    await page.evaluate(id => globalThis.artboarding!.actions.removeIngredient(id), added.id)
   })
   await check('The frame view at position 0 follows the frame live; collection items export from their context menu', async () => {
     const sample = () => page.$eval('[data-testid="frame-view"] canvas', node => {

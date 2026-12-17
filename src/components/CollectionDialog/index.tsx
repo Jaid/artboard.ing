@@ -5,11 +5,13 @@ import type {CSSProperties, ReactNode} from 'react'
 import {Check, Copy, X} from 'lucide-react'
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
 
+import BackdropPicker from '#component/BackdropPicker'
 import CollectionMenu from '#component/CollectionMenu'
 import IconButton from '#component/IconButton'
 import {CollectionNumber} from '#component/Ingredients'
 import ModelIcon from '#component/ModelIcon'
 import {assets} from '#src/lib/assets.ts'
+import {backdropStore, defaultBackdrop} from '#src/lib/backdrop.ts'
 import {describeUsage, kindTitles} from '#src/lib/collectionDetails.ts'
 import {closeCollectionDialog, collectionDialogStore, stepCollectionDialog} from '#src/lib/collectionDialog.ts'
 import {renderRegion} from '#src/lib/composite.ts'
@@ -23,6 +25,7 @@ import {editorStore, projectStore} from '#src/lib/state.ts'
 import {useStore} from '#src/lib/store/index.ts'
 import {useAsset} from '#src/lib/useAsset.ts'
 import {useGenerationRegion} from '#src/lib/useGenerationRegion.ts'
+import {useTransparency} from '#src/lib/useTransparency.ts'
 
 import css from './style.module.sass'
 
@@ -165,12 +168,21 @@ function useDialogKeys(open: boolean, inputs: ReadonlyArray<string>) {
   }, [open, inputs])
   return preview
 }
-/** the picture as large as the dialog allows, keeping its aspect ratio */
-function Picture({aspect, children}: {
+/** the picture as large as the dialog allows, keeping its aspect ratio, on the chosen backdrop; a transparent picture offers the backdrops below it */
+function Picture({aspect, children, transparent}: {
   aspect: number
   children: ReactNode
+  transparent: boolean
 }) {
-  return <figure className={css.picture}><div className={css.pictureFrame} style={{'--aspect': aspect} as CSSProperties}>{children}</div></figure>
+  const backdrop = useStore(backdropStore, state => state.backdrop)
+  const style = {
+    '--aspect': aspect,
+    ...backdrop === defaultBackdrop ? {} : {'--backdrop': backdrop},
+  } as CSSProperties
+  return <figure className={css.picture}>
+    <div className={css.stage}><div className={css.pictureFrame} data-testid='collection-dialog-picture' style={style}>{children}</div></div>
+    {transparent && <BackdropPicker />}
+  </figure>
 }
 /** the column next to the picture: the details on top, the actions of the tile’s context menu below them */
 function Side({children, index}: {
@@ -199,8 +211,10 @@ function IngredientDetails({ingredient, inputs, preview}: InputPreview & {ingred
   const source = picture?.url ?? ingredient.thumbnail
   const facts = [kindTitles[ingredient.kind], asset && `${formatSize(asset)} px`, asset && (mediaTypeTitles[asset.blob.type] ?? asset.blob.type), asset && formatBytes(asset.blob.size)].filter(Boolean)
   const orientation = [rotation && `Rotated ${rotationTitles[rotation]}`, flip !== 'none' && `flipped ${flipTitles[flip].toLowerCase()}`].filter(Boolean).join(', ')
+  // The item’s own image decides, so holding an input’s number to compare does not move the picture.
+  const transparent = useTransparency(asset?.blob)
   return <>
-    <Picture aspect={picture ? picture.width / picture.height : 1}>
+    <Picture aspect={picture ? picture.width / picture.height : 1} transparent={transparent}>
       {source ? <img alt={input ? `Input image ${preview}` : ingredient.name} data-testid='collection-dialog-image' draggable={false} src={source} /> : <span className={css.unavailable}>The image is not loaded.</span>}
     </Picture>
     <Side index={ingredient.index}>
@@ -295,6 +309,7 @@ function CopyButton({text}: {text: string}) {
 /** position 0: the live frame view, rendered as large as the dialog shows it */
 function FrameDetails() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [transparent, setTransparent] = useState(false)
   const layers = useStore(projectStore, state => state.layers)
   const frameEnabled = useStore(editorStore, state => state.frameEnabled)
   const {frame: region, ratio} = useGenerationRegion()
@@ -312,18 +327,19 @@ function FrameDetails() {
         }
         const density = Math.min(devicePixelRatio || 1, maxDensity)
         try {
-          const {canvas} = renderRegion({
+          // The low-resolution probe of uncovered pixels tells whether the canvas shows through anywhere.
+          const {canvas, emptyFraction} = renderRegion({
             layers,
             region,
             size: {
               width: Math.max(1, Math.round(target.clientWidth * density)),
               height: Math.max(1, Math.round(target.clientHeight * density)),
             },
-            measureEmpty: false,
           })
           target.width = canvas.width
           target.height = canvas.height
           target.getContext('2d')?.drawImage(canvas, 0, 0)
+          setTransparent(emptyFraction > 0)
         } catch {
           // Without a working 2D canvas the picture stays empty; the viewport reports rendering errors.
         }
@@ -338,7 +354,7 @@ function FrameDetails() {
   }, [layers, region])
   const visible = layers.filter(layer => layer.visible).length
   return <>
-    <Picture aspect={region.width / region.height}>
+    <Picture aspect={region.width / region.height} transparent={transparent}>
       <canvas aria-label='![0]' data-testid='collection-dialog-image' role='img' ref={canvasRef} />
     </Picture>
     <Side index={0}>

@@ -7,6 +7,7 @@ import {act, cleanup, fireEvent, render} from '@testing-library/react'
 import {createElement} from 'react'
 
 import {setRatio} from '#src/lib/actions.ts'
+import {backdropPresets, backdropStore, defaultBackdrop} from '#src/lib/backdrop.ts'
 import {closeCollectionDialog, collectionDialogStore, openCollectionDialog} from '#src/lib/collectionDialog.ts'
 import {closeContextMenu, contextMenuStore, openCollectionMenu, openContextMenu} from '#src/lib/contextMenu.ts'
 import {closeExportDialog, exportDialogStore, openExportDialog} from '#src/lib/exporting.ts'
@@ -28,6 +29,15 @@ const TextareaEditor = ({value, onChange, placeholder}: {
 })
 await Bun.plugin(testSassModulesPlugin)
 await mock.module('monacozen', () => ({default: TextareaEditor}))
+// happy-dom cannot decode images in a worker, so the tests name the transparent ones; the browser checks cover the real detection.
+const transparentBlobs = new WeakSet<Blob>
+const unsubscribe = () => {}
+await mock.module('#src/lib/transparency/index.ts', () => ({
+  detectTransparency: (blob: Blob) => Promise.resolve(transparentBlobs.has(blob)),
+  peekTransparency: (blob: Blob) => transparentBlobs.has(blob),
+  requestTransparency: () => {},
+  subscribeTransparency: () => unsubscribe,
+}))
 // happy-dom claims to encode every image type, while browsers fall back to PNG for the ones they cannot encode.
 const encodableMediaTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
 HTMLCanvasElement.prototype.toDataURL = (type = 'image/png') => `data:${encodableMediaTypes.has(type) ? type : 'image/png'};base64,`
@@ -80,6 +90,7 @@ afterEach(() => {
   act(() => {
     resetProject()
     editorStore.set(createInitialEditorState())
+    backdropStore.set({backdrop: defaultBackdrop})
     closeContextMenu()
     closeCollectionDialog()
     closeExportDialog()
@@ -462,6 +473,46 @@ describe('collection dialog', () => {
     act(() => closeCollectionDialog())
     act(() => openCollectionDialog(7))
     expect(image().src).toBe(result.url)
+  })
+  test('a transparent image offers backdrops, which the picture keeps showing and the browser remembers', async () => {
+    const transparent = await loadAsset('asset-transparent')
+    transparentBlobs.add(transparent.blob)
+    await loadAsset('asset-opaque')
+    act(() => resetProject({
+      ingredients: [createIngredient(1, {assetId: 'asset-transparent'}), createIngredient(2, {assetId: 'asset-opaque'})],
+    }))
+    const {container} = await renderComponent('CollectionDialog')
+    act(() => openCollectionDialog(1))
+    const dialog = getDialog(container)
+    const picker = () => dialog.querySelector<HTMLElement>('[data-testid="backdrop-picker"]')
+    const backdrop = () => dialog.querySelector<HTMLElement>('[data-testid="collection-dialog-picture"]')!.style.getPropertyValue('--backdrop')
+    const swatch = (title: string) => picker()!.querySelector<HTMLButtonElement>(`button[title="${title}"]`)!
+    const pressed = () => [...picker()!.querySelectorAll('[aria-pressed="true"]')].map(button => button.getAttribute('title'))
+    const custom = () => picker()!.querySelector<HTMLInputElement>('input[type="color"]')!
+    expect(picker()?.getAttribute('aria-labelledby')).toBe(picker()!.querySelector('span')!.id)
+    expect([...picker()!.querySelectorAll('button')].map(button => button.title)).toEqual(backdropPresets.map(preset => preset.title))
+    // The checkerboard comes first, as before there was a choice.
+    expect(pressed()).toEqual(['Checkerboard'])
+    expect(backdrop()).toBe('')
+    expect(custom().dataset.active).toBe('false')
+    fireEvent.click(swatch('White'))
+    expect(pressed()).toEqual(['White'])
+    expect(backdrop()).toBe('#ffffff')
+    expect(custom().value).toBe('#ffffff')
+    expect(localStorage.getItem('artboarding:backdrop')).toBe('#ffffff')
+    fireEvent.change(custom(), {target: {value: '#C0FFEE'}})
+    expect(pressed()).toEqual([])
+    expect(custom().dataset.active).toBe('true')
+    expect(backdrop()).toBe('#c0ffee')
+    expect(localStorage.getItem('artboarding:backdrop')).toBe('#c0ffee')
+    // An opaque image offers none, but its picture stays on the chosen backdrop.
+    act(() => openCollectionDialog(2))
+    expect(picker()).toBeNull()
+    expect(backdrop()).toBe('#c0ffee')
+    act(() => openCollectionDialog(1))
+    fireEvent.click(swatch('Checkerboard'))
+    expect(backdrop()).toBe('')
+    expect(localStorage.getItem('artboarding:backdrop')).toBe('checkerboard')
   })
   test('the frame view shows a large live view and offers Export…', async () => {
     const {container} = await renderComponent('CollectionDialog')

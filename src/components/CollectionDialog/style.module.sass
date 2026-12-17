@@ -21,9 +21,9 @@
     backdrop-filter: blur(6px)
 
 .picture
-  container-type: size
-  display: grid
-  place-items: center
+  display: flex
+  flex-direction: column
+  gap: 14px
   min-width: 0
   min-height: 0
   margin: 0
@@ -31,6 +31,14 @@
   background: rgb(0 0 0 / 22%)
   @include light
     background: rgb(0 0 0 / 4%)
+
+// The size container excludes the backdrop picker below it, so the picture fits into the room that is left.
+.stage
+  container-type: size
+  display: grid
+  flex: 1 1 0
+  place-items: center
+  min-height: 0
 
 .pictureFrame
   --aspect: 1
@@ -40,7 +48,7 @@
   aspect-ratio: var(--aspect)
   border-radius: 6px
   overflow: hidden
-  background: repeating-conic-gradient(#7773 0 25%, transparent 0 50%) 0 0 / 16px 16px
+  background: var(--backdrop, repeating-conic-gradient(#7773 0 25%, transparent 0 50%) 0 0 / 16px 16px)
   box-shadow: 0 0 0 1px var(--border)
   img, canvas
     display: block

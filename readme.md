@@ -205,6 +205,7 @@ The model ID is sent without its vendor prefix. Gemini models use `/chat/complet
 | Exit mask mode | Escape |
 | Context-menu keyboard navigation | Arrow keys, Home, End, Escape |
 | Collection details: previous / next item, frame view `![0]`, last item | ← / → (wrapping around), ↑, ↓ |
+| Collection details: compare a generation with a captured input | Hold the input’s number (1–9, number row or numpad). Release to show the result again. |
 
 ## Verification
 

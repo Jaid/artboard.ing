@@ -359,6 +359,67 @@ describe('collection dialog', () => {
     // The captured canvas comes first, like in the prompt the model received.
     expect([...dialog.querySelectorAll('figcaption')].map(caption => caption.parentElement!.title)).toEqual(['image 1: the canvas inside the frame, ![0]', 'image 2: a collection image'])
   })
+  test('holding input numbers previews the captured images without leaving the generation', async () => {
+    const result = await loadAsset('out-preview')
+    const canvas = await loadAsset('canvas-preview', 120, 60)
+    const reference = await loadAsset('reference-preview', 60, 120)
+    act(() => resetProject({
+      ingredients: [createIngredient(7, {
+        assetId: result.id,
+        kind: 'generated',
+        evidence: createEvidence('preview', {
+          canvasAssetId: canvas.id,
+          referenceAssetIds: [reference.id, 'missing-input'],
+        }),
+      })],
+    }))
+    const {container} = await renderComponent('CollectionDialog')
+    act(() => openCollectionDialog(7))
+    const dialog = getDialog(container)
+    const image = () => dialog.querySelector<HTMLImageElement>('[data-testid="collection-dialog-image"]')!
+    const first = {
+      code: 'Digit1',
+      key: '1',
+    }
+    const second = {
+      code: 'Numpad2',
+      key: 'ArrowDown',
+    }
+    fireEvent.keyDown(dialog, {
+      ...first,
+      ctrlKey: true,
+    })
+    fireEvent.keyDown(dialog.querySelector('select')!, first)
+    fireEvent.keyDown(dialog, {key: '3'})
+    expect(image().src).toBe(result.url)
+    fireEvent.keyDown(dialog, first)
+    expect(image().src).toBe(canvas.url)
+    expect(image().parentElement!.style.getPropertyValue('--aspect')).toBe('2')
+    fireEvent.keyDown(dialog, second)
+    fireEvent.keyDown(dialog, {
+      ...first,
+      repeat: true,
+    })
+    expect(image().src).toBe(reference.url)
+    expect(dialog.querySelector('[aria-current="true"] figcaption')?.textContent).toBe('2')
+    expect(collectionDialogStore.state.index).toBe(7)
+    fireEvent.keyUp(dialog, second)
+    expect(image().src).toBe(canvas.url)
+    fireEvent.keyUp(dialog, {
+      ...first,
+      shiftKey: true,
+    })
+    expect(image().src).toBe(result.url)
+    fireEvent.keyDown(dialog, first)
+    act(() => {
+      dispatchEvent(new Event('blur'))
+    })
+    expect(image().src).toBe(result.url)
+    fireEvent.keyDown(dialog, first)
+    act(() => closeCollectionDialog())
+    act(() => openCollectionDialog(7))
+    expect(image().src).toBe(result.url)
+  })
   test('the frame view shows a large live view and offers Export…', async () => {
     const {container} = await renderComponent('CollectionDialog')
     act(() => openCollectionDialog(0))

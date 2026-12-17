@@ -1384,6 +1384,16 @@ try {
     assert.deepEqual([details.inference.Model, details.inference.Ratio, details.inference.Resolution, details.inference.Cost], ['Nano Banana 2.1', '3:2', '2K', '$ 0.0250'])
     assert.equal(details.inputs, 1, 'The collection image was the only input image')
     await page.screenshot({path: 'out/test/screenshots/collection-dialog-generation.png'})
+    const shownImage = () => page.$eval('[data-testid="collection-dialog-image"]', image => image.getAttribute('src'))
+    const outputUrl = await shownImage()
+    const inputUrl = await page.$eval('[data-testid="collection-dialog-inference"] img', image => image.getAttribute('src'))
+    assert.notEqual(inputUrl, outputUrl)
+    for (const key of ['Digit1', 'Numpad1'] as const) {
+      await page.keyboard.down(key)
+      assert.equal(await shownImage(), inputUrl)
+      await page.keyboard.up(key)
+      assert.equal(await shownImage(), outputUrl)
+    }
     await page.keyboard.press('Escape')
     await page.waitForFunction(() => !document.querySelector('[data-testid="collection-dialog"][open]'))
     await page.evaluate(restore => globalThis.artboarding!.editorStore.set({

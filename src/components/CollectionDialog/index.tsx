@@ -3,12 +3,13 @@ import type {Ingredient, IngredientEvidence} from '#src/lib/state.ts'
 import type {CSSProperties, ReactNode} from 'react'
 
 import {Check, Copy, X} from 'lucide-react'
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
 
 import CollectionMenu from '#component/CollectionMenu'
 import IconButton from '#component/IconButton'
 import {CollectionNumber} from '#component/Ingredients'
 import ModelIcon from '#component/ModelIcon'
+import {assets} from '#src/lib/assets.ts'
 import {describeUsage, kindTitles} from '#src/lib/collectionDetails.ts'
 import {closeCollectionDialog, collectionDialogStore, stepCollectionDialog} from '#src/lib/collectionDialog.ts'
 import {renderRegion} from '#src/lib/composite.ts'
@@ -60,6 +61,10 @@ const formatSize = (size: {
   height: number
   width: number
 }) => `${Math.round(size.width)} × ${Math.round(size.height)}`
+type InputPreview = {
+  inputs: ReadonlyArray<string>
+  preview: number | undefined
+}
 
 /** Details of a collection tile, opened by clicking it: the large picture, how it came to be and the same actions as its context menu. */
 export default function CollectionDialog() {
@@ -68,6 +73,11 @@ export default function CollectionDialog() {
   const ingredient = useStore(projectStore, state => (index ? state.ingredients.find(item => item.index === index) : undefined))
   // An item removed while its details are open leaves nothing to show.
   const open = index === 0 || Boolean(ingredient)
+  const inputs = useMemo(() => {
+    const {canvasAssetId, referenceAssetIds = []} = ingredient?.evidence ?? {}
+    return canvasAssetId ? [canvasAssetId, ...referenceAssetIds] : referenceAssetIds
+  }, [ingredient])
+  const preview = useDialogKeys(open, inputs)
   useEffect(() => {
     if (index !== null && !open) {
       closeCollectionDialog()
@@ -87,21 +97,6 @@ export default function CollectionDialog() {
     }
   }, [open])
   useEffect(() => {
-    if (!open) {
-      return
-    }
-    // Listens on the window, so the keys keep working when the focused control vanished with the previous tile.
-    const step = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !Object.hasOwn(collectionSteps, event.key) || editable(event.target)) {
-        return
-      }
-      event.preventDefault()
-      stepCollectionDialog(collectionSteps[event.key])
-    }
-    addEventListener('keydown', step)
-    return () => removeEventListener('keydown', step)
-  }, [open])
-  useEffect(() => {
     const element = dialog.current
     if (element?.open && !element.contains(document.activeElement)) {
       element.focus()
@@ -115,12 +110,61 @@ export default function CollectionDialog() {
     }} onClose={closeCollectionDialog}
   >
     {open && index !== null && <>
-      {ingredient ? <IngredientDetails ingredient={ingredient} /> : <FrameDetails />}
+      {ingredient ? <IngredientDetails ingredient={ingredient} inputs={inputs} preview={preview} /> : <FrameDetails />}
       <IconButton className={css.close} aria-label='Close details' icon={X} size={18} title='Close · Esc' onClick={closeCollectionDialog} />
     </>}
   </dialog>
 }
 
+/** Listen on the window so the keys keep working when a focused control vanishes with the previous tile. */
+function useDialogKeys(open: boolean, inputs: ReadonlyArray<string>) {
+  const [preview, setPreview] = useState<number>()
+  useLayoutEffect(() => {
+    if (!open) {
+      return
+    }
+    // Track physical keys separately so releasing one reveals the last input still held.
+    const held = new Map<string, number>
+    const down = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || editable(event.target)) {
+        return
+      }
+      // Numpad keys can report navigation keys with Num Lock off.
+      const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1] ?? event.key
+      const position = Number(digit)
+      const id = inputs[position - 1]
+      if (id && assets.has(id)) {
+        event.preventDefault()
+        if (!event.repeat) {
+          held.set(event.code || event.key, position)
+          setPreview(position)
+        }
+      } else if (Object.hasOwn(collectionSteps, event.key)) {
+        event.preventDefault()
+        stepCollectionDialog(collectionSteps[event.key])
+      }
+    }
+    const up = (event: KeyboardEvent) => {
+      if (held.delete(event.code || event.key)) {
+        setPreview(held.values().toArray().at(-1))
+      }
+    }
+    const clear = () => {
+      held.clear()
+      setPreview(undefined)
+    }
+    addEventListener('keydown', down)
+    addEventListener('keyup', up)
+    addEventListener('blur', clear)
+    return () => {
+      removeEventListener('keydown', down)
+      removeEventListener('keyup', up)
+      removeEventListener('blur', clear)
+      clear()
+    }
+  }, [open, inputs])
+  return preview
+}
 /** the picture as large as the dialog allows, keeping its aspect ratio */
 function Picture({aspect, children}: {
   aspect: number
@@ -145,23 +189,25 @@ function Title({index, kind, children}: {
 }) {
   return <h2 className={css.title}><CollectionNumber index={index} kind={kind} /><span>{children}</span></h2>
 }
-function IngredientDetails({ingredient}: {ingredient: Ingredient}) {
+function IngredientDetails({ingredient, inputs, preview}: InputPreview & {ingredient: Ingredient}) {
   const asset = useAsset(ingredient.assetId)
+  const input = useAsset(preview ? inputs[preview - 1] : undefined)
+  const picture = input ?? asset
   const layers = useStore(projectStore, state => state.layers)
   const {evidence} = ingredient
   const {rotation, flip} = getIngredientOrientation(ingredient)
-  const source = asset?.url ?? ingredient.thumbnail
+  const source = picture?.url ?? ingredient.thumbnail
   const facts = [kindTitles[ingredient.kind], asset && `${formatSize(asset)} px`, asset && (mediaTypeTitles[asset.blob.type] ?? asset.blob.type), asset && formatBytes(asset.blob.size)].filter(Boolean)
   const orientation = [rotation && `Rotated ${rotationTitles[rotation]}`, flip !== 'none' && `flipped ${flipTitles[flip].toLowerCase()}`].filter(Boolean).join(', ')
   return <>
-    <Picture aspect={asset ? asset.width / asset.height : 1}>
-      {source ? <img alt={ingredient.name} data-testid='collection-dialog-image' draggable={false} src={source} /> : <span className={css.unavailable}>The image is not loaded.</span>}
+    <Picture aspect={picture ? picture.width / picture.height : 1}>
+      {source ? <img alt={input ? `Input image ${preview}` : ingredient.name} data-testid='collection-dialog-image' draggable={false} src={source} /> : <span className={css.unavailable}>The image is not loaded.</span>}
     </Picture>
     <Side index={ingredient.index}>
       <Title index={ingredient.index} kind={ingredient.kind}>{ingredient.name}</Title>
       <p className={css.facts}>{facts.join(' · ')}<br />{describeUsage(layers, ingredient.assetId)}{orientation && <><br />{orientation}</>}</p>
       <RevisionPosition ingredient={ingredient} />
-      {evidence && <Capture evidence={evidence} />}
+      {evidence && <Capture evidence={evidence} inputs={inputs} preview={preview} />}
       {!evidence && ingredient.kind === 'generated' && <p className={css.note}>No request capture is stored for this image.</p>}
     </Side>
   </>
@@ -182,9 +228,8 @@ function RevisionPosition({ingredient}: {ingredient: Ingredient}) {
   return <p className={css.note} data-testid='collection-dialog-revision'>Revision {position + 1}/{revisions.length} of the layer “{layer.name}”{position === getRevisionIndex(layer) && ' · shown'}. The arrow keys only go through its revisions.</p>
 }
 /** the prompt and the settings a generation was requested with */
-function Capture({evidence}: {evidence: IngredientEvidence}) {
+function Capture({evidence, inputs, preview}: InputPreview & {evidence: IngredientEvidence}) {
   const model = describeModel(evidence.modelId)
-  const inputs = [...evidence.canvasAssetId ? [evidence.canvasAssetId] : [], ...evidence.referenceAssetIds]
   return <>
     <div className={css.section}>
       <h3 className={css.sectionTitle}>Prompt<CopyButton text={evidence.prompt} /></h3>
@@ -205,14 +250,15 @@ function Capture({evidence}: {evidence: IngredientEvidence}) {
         <dt>Requested</dt>
         <dd>{formatTime(evidence.capturedAt)}</dd>
         <dt>Input</dt>
-        <dd>{inputs.length ? <span className={css.inputs}>{inputs.map((id, position) => <InputImage key={`${position}:${id}`} id={id} canvas={id === evidence.canvasAssetId} position={position + 1} />)}</span> : 'Prompt only'}</dd>
+        <dd>{inputs.length ? <span className={css.inputs}>{inputs.map((id, position) => <InputImage key={`${position}:${id}`} id={id} canvas={id === evidence.canvasAssetId} current={preview === position + 1} position={position + 1} />)}</span> : 'Prompt only'}</dd>
       </dl>
     </div>
   </>
 }
 /** an image the request was sent with, labeled like in the prompt the model received */
-function InputImage({canvas, id, position}: {
+function InputImage({canvas, current, id, position}: {
   canvas: boolean
+  current: boolean
   id: string
   position: number
 }) {
@@ -224,7 +270,8 @@ function InputImage({canvas, id, position}: {
   } else if (ingredient) {
     origin = `![${ingredient.index}] · ${ingredient.name}`
   }
-  return <figure className={css.input} title={`image ${position}: ${origin}`}>
+  const hint = asset && position <= 9 ? `\nHold ${position} to preview` : ''
+  return <figure className={css.input} aria-current={current} title={`image ${position}: ${origin}${hint}`}>
     {asset ? <img alt='' draggable={false} src={asset.url} /> : <span className={css.unavailable}>?</span>}
     <figcaption>{position}</figcaption>
   </figure>

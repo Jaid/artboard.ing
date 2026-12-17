@@ -145,12 +145,11 @@ The app uses the dedicated OpenRouter Image API:
 - Discovery: `/api/v1/images/models`
 - Generation: `/api/v1/images`
 
-`src/lib/models/catalog.json` records the dated capability snapshot. The app refreshes capabilities from OpenRouter at runtime and keeps the snapshot as an explicit offline fallback. Nano Banana 2.1 is the default:
+`src/lib/models/catalog.json` records the dated capability snapshot. The app refreshes capabilities from OpenRouter at runtime and keeps the snapshot as an explicit offline fallback. Nano Banana 3 is the default:
 
 ```text
 google/gemini-3.1-flash-lite-image
-google/gemini-3.1-flash-image
-google/gemini-nano-banana-2.1
+google/gemini-nano-banana-3
 openai/gpt-image-2.5-sunburst
 black-forest-labs/flux-3-image
 x-ai/grok-imagine-image-2.0
@@ -159,7 +158,9 @@ bytedance-seed/seedream-5-0-lite
 bytedance-seed/seedream-5-0-pro
 ```
 
-Catalog models also accept their ID without the vendor prefix. The general chat catalog is not used to decide image-model availability. Account access, credits, prices and actual rendering quality remain provider/account properties, not guarantees made by a dropdown.
+**Resolution** and **Quality** start at the highest tier each model offers. The browser remembers your choices per model in `localStorage`, so switching models or reloading the page restores them. `?resolution=2K` and `?quality=low` override the respective choices for the model selected at startup.
+
+Catalog models also accept their ID without the vendor prefix. Resolution tiers whose answers exceed the 64-megapixel limit of decoded images are never offered: Nano Banana 3 answers 8K with 10,880 × 6,120 px for 16:9. Layers and collection items made with retired models, like Nano Banana 2.1 or Gemini 3.1 Flash Image, keep their titles. The general chat catalog is not used to decide image-model availability. Account access, credits, prices and actual rendering quality remain provider/account properties, not guarantees made by a dropdown.
 
 Before a request is sent, it is checked against the model’s capabilities and rebuilt from its allowlisted fields; input images are always embedded PNG, JPEG or WebP, never remote URLs. Up to 32 requests run at once. A host has to speak HTTP/2 to carry them all at the same time – browsers open at most six HTTP/1.1 connections per host and queue the rest, their 240-second timeout included. OpenRouter does, and so does an HTTPS `?openrouter_host` or `?ai_endpoint` behind a current reverse proxy.
 
@@ -173,17 +174,17 @@ Before a request is sent, it is checked against the model’s capabilities and r
 
 `?ai_endpoint=http://127.0.0.1:8317/v1` sends generations straight from the browser to an OpenAI-compatible endpoint like [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI), through the AI SDK’s `generateImage`, instead of OpenRouter. A bare origin gets `/v1` appended. No OpenRouter key is required; a browser-session key, if entered, is sent as bearer token. The endpoint must allow CORS. From an HTTPS page, a plain-HTTP endpoint works when it is a private IP literal like `127.0.0.1` or a `.local` host, which Chrome exempts from mixed-content blocking once local network access is allowed; plain-HTTP hostnames are blocked.
 
-The model ID is sent without its vendor prefix. Gemini models use `/chat/completions` with `image_config`; all others use `/images/generations`, or `/images/edits` once input images are attached. With CLIProxyAPI, this covers `google/gemini-3.1-flash-image`, `openai/gpt-image-2.5-sunburst` and `x-ai/grok-imagine-image-2.0`; the other catalog models are not served there. Models outside the catalog, like `gpt-image-2.6-sunburst` or `muse-image-1.0`, are added with `model_id`.
+The model ID is sent without its vendor prefix. Gemini models use `/chat/completions` with `image_config`; all others use `/images/generations`, or `/images/edits` once input images are attached. With CLIProxyAPI, this covers `google/gemini-nano-banana-3`, `openai/gpt-image-2.5-sunburst` and `x-ai/grok-imagine-image-2.0`; the other catalog models are not served there. Models outside the catalog, like `gpt-image-2.6-sunburst` or `muse-image-1.0`, are added with `model_id`.
 
 `model_id` adds any model ID to the picker. It can be repeated, like `?model_id=grok-imagine-image-2.0&model_id=gpt-image-2.5-sunburst`; the first one is selected unless the saved selection is one of them. For example `?ai_endpoint=http://127.0.0.1:8317&model_id=gpt-image-2.5-sunburst&ratios=1,3/4,4/3,16/9,9/16`. The ID is sent exactly as given. If it matches a catalog model, with or without vendor prefix, that model’s resolutions, qualities and reference limit apply; otherwise there are none and up to 16 references are allowed. Controls from the model traits below take precedence.
 
-`models` limits the picker to a comma-separated list of model IDs, in that order, like `?ai_endpoint=https://cliproxy.nas.lan&models=gpt-image-2.6-sunburst,gemini-3.1-flash-image,grok-imagine-image-2.0,muse-image-1.0`. IDs matching a catalog model, with or without vendor prefix, use that model; all others are added like `model_id`, so `ratios` applies to each of them. `model_id` models stay available ahead of the list. The first listed model is selected unless the saved selection or `model` is one of them. `ratios` sets its frame ratios as a comma-separated list of `16/9`, `16:9` or a bare `1` for 1:1; without it, the ratios verified for the endpoint, the matching catalog model’s ratios or 1:1, 3:4, 4:3, 9:16 and 16:9 are used.
+`models` limits the picker to a comma-separated list of model IDs, in that order, like `?ai_endpoint=https://cliproxy.nas.lan&models=gemini-nano-banana-3,gpt-image-2.6-sunburst,grok-imagine-image-2.0,muse-image-1.0`. IDs matching a catalog model, with or without vendor prefix, use that model; all others are added like `model_id`, so `ratios` applies to each of them. `model_id` models stay available ahead of the list. The first listed model is selected unless the saved selection or `model` is one of them. `ratios` sets its frame ratios as a comma-separated list of `16/9`, `16:9` or a bare `1` for 1:1; without it, the ratios verified for the endpoint, the matching catalog model’s ratios or 1:1, 3:4, 4:3, 9:16 and 16:9 are used.
 
 `src/lib/models/modelTraits.ts` describes models matching its minimatch patterns, with or without vendor prefix. Every matching entry applies, and for each field the earliest entry that sets it wins, so a specific model like `{,*/}gpt-image-2.6-sunburst` comes before its family `{,*/}gpt-image-*`. `vendor`, `title` and `icon` always apply: they name the maker the picker groups a model under, its display name and its [Lobe Icons](https://github.com/lobehub/lobe-icons) logo, which monochrome logos draw in the text color. The picker is a customizable select, so the logos also appear in its options. The remaining fields only apply while `ai_endpoint` is set. Its `ratios` replace the catalog ratios with the ratios the endpoint actually honors: through CLIProxyAPI, Grok Imagine 2.0 answers 9:19.5, 19.5:9, 1:2 and 2:1 with a square, so those are left out. Its `controls` replace the catalog resolutions and qualities offered in the picker. Its `hook` receives every outgoing request body together with the current control values (aspect ratio, resolution and quality) and returns the body that is actually sent. The traits cover:
 
 | Model | Resolution | Quality | Hook |
 | --- | --- | --- | --- |
-| `gemini-3.1-flash-image` | catalog (512–4K) | `minimal`, `high` | quality becomes `reasoning_effort`, which CLIProxyAPI turns into the thinking level |
+| `gemini-nano-banana-3` | 1K, 2K, 4K | `minimal`, `high` | quality becomes `reasoning_effort`, which CLIProxyAPI turns into the thinking level |
 | `gpt-image-2.6-sunburst` | 1K, 2K, 4K | `auto` … `max` | ratio and resolution become a `size` like `2736x1536` within OpenAI’s limits (multiples of 16, at most 3840 px per edge, 655,360–8,294,400 px), replacing `aspect_ratio` and `resolution` |
 | `grok-imagine-image-2.0` | 1K, 2K | `auto`, `low`, `medium` | none |
 | `muse-image-1.0` | none (fixed 2.56 MP) | `low`, `high` | ratio becomes a `size` like `1820x1024`, quality becomes `reasoning_strength`; ratios from 1:16 to 16:1 |

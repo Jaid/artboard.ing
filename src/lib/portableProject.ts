@@ -7,6 +7,8 @@ import {createId} from './createId.ts'
 import {createFileName, downloadBlob} from './exporting.ts'
 import {blobToDataUrl, decodeImage} from './image.ts'
 import {isRecord} from './isRecord.ts'
+import {findModel, getModel} from './models/index.ts'
+import {getModelSettings, saveModelSettings} from './models/settings.ts'
 import {collectDocumentAssetIds, parseEditor, parseProjectDocument} from './projectSchema.ts'
 import {editorStore, projectStore} from './state.ts'
 
@@ -135,8 +137,12 @@ export async function openPortableProject(file: Blob | File) {
   }
   advanceWorkspaceEpoch()
   projectStore.commit(hydrated)
+  if (isRecord(value.editor) && findModel(value.editor.modelId)) {
+    saveModelSettings(editor.modelId, editor)
+  }
   editorStore.set({
     ...editor,
+    ...getModelSettings(getModel(editor.modelId)),
     jobs: [],
     selectedLayerId: null,
     hoveredLayerId: null,

@@ -71,12 +71,12 @@ describe('AI endpoint requests', () => {
   })
   test('the Gemini hook reaches the chat completion body', async () => {
     const bodies = capture()
-    await generate('google/gemini-3.1-flash-image', {providerOptions: {[aiEndpointProvider]: {
+    await generate('google/gemini-nano-banana-3', {providerOptions: {[aiEndpointProvider]: {
       resolution: '2K',
       quality: 'minimal',
     }}})
     expect(bodies[0]).toEqual({
-      model: 'gemini-3.1-flash-image',
+      model: 'gemini-nano-banana-3',
       messages: [{
         role: 'user',
         content: [{

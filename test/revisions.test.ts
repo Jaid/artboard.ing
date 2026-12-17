@@ -20,7 +20,7 @@ const generated = createLayer('layer', {
   kind: 'generated',
   name: 'a cat',
   rect,
-  modelId: 'google/gemini-nano-banana-2.1',
+  modelId: 'google/gemini-nano-banana-3',
   evidence: evidence('a'),
   contentAware: true,
   alignment: {

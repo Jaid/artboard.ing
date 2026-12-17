@@ -57,7 +57,7 @@ const cssColor = (value: unknown) => {
 const queryParameters = readPermalink(typeof location === 'undefined' ? '' : location.href, {schema: {
   defaults: {
     /** OpenRouter image model to use, with or without vendor prefix */
-    model: 'google\u{2F}gemini-nano-banana-2.1',
+    model: 'google\u{2F}gemini-nano-banana-3',
     /** frame aspect ratio like “16:9”; falls back to the closest ratio the model supports */
     ratio: '1:1',
     /** resolution tier like “1K”, “2K” or “4K”; empty uses the model default */
@@ -82,7 +82,7 @@ const queryParameters = readPermalink(typeof location === 'undefined' ? '' : loc
     openrouter_key: undefined as false | string | undefined,
     /** aspect ratios of the model_id model like “1,3/4,4/3,16/9,9/16”; empty inherits them from a matching catalog model or uses a common set */
     ratios: '',
-    /** model IDs like “gpt-image-2.6-sunburst,gemini-3.1-flash-image” that the picker is limited to, in this order; IDs the catalog lacks are added like model_id */
+    /** model IDs like “gpt-image-2.6-sunburst,gemini-nano-banana-3” that the picker is limited to, in this order; IDs the catalog lacks are added like model_id */
     models: '',
     /** color that stands in for empty canvas in generation inputs, like “555”, “%23555” or “gray” */
     transparent_color: defaultTransparentColor,
@@ -108,6 +108,11 @@ const queryParameters = readPermalink(typeof location === 'undefined' ? '' : loc
 
 /** Explicit URL settings win over persisted settings. */
 export const searchParams = new URLSearchParams(typeof location === 'undefined' ? '' : location.search)
+
+export const modelOverrides = {
+  resolution: searchParams.has('resolution') ? queryParameters.resolution : undefined,
+  quality: searchParams.has('quality') ? queryParameters.quality : undefined,
+}
 
 /**
  * model IDs from every model_id parameter, in URL order, like “?model_id=grok-imagine-image-2.0&model_id=gpt-image-2.5-sunburst”

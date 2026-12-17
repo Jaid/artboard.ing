@@ -8,7 +8,7 @@ import {createLayer, createRect, resetProject} from './lib/fixtures.ts'
 
 const base = createLayer('base', {rect: createRect(200, 100)})
 const settings = {
-  modelId: 'google/gemini-nano-banana-2.1',
+  modelId: 'google/gemini-nano-banana-3',
   ratio: '1:1',
 } as const
 afterEach(() => {

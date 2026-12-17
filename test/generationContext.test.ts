@@ -39,7 +39,7 @@ const generated = (id: string, extra: Partial<GenerationEvidence> = {}) => creat
 const job = (id: string, extra: Partial<CanvasJob> = {}): CanvasJob => ({
   id,
   controller: new AbortController,
-  modelId: 'google/gemini-nano-banana-2.1',
+  modelId: 'google/gemini-nano-banana-3',
   prompt: 'Put ![1] on ![0]',
   startedAt: 0,
   status: 'running',

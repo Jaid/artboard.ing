@@ -925,7 +925,7 @@ try {
     await page.waitForFunction(() => globalThis.artboarding?.projectStore.state.layers.length === 3)
     assert.equal(requests.length, count + 1)
     assert.equal(requests.at(-1)!.input_references.length, 2)
-    assert.equal(requests.at(-1)!.model, 'google/gemini-nano-banana-2.1', 'Nano Banana 2.1 is the default model')
+    assert.equal(requests.at(-1)!.model, 'google/gemini-nano-banana-3', 'Nano Banana 3 is the default model')
     const state = await page.evaluate(() => {
       const h = globalThis.artboarding!
       const layer = h.projectStore.state.layers.at(-1)!
@@ -1125,7 +1125,7 @@ try {
     await page.click('[aria-label="Show the previous revision of A localized detail repair"]')
     assert.equal(await selector(), '1/2')
     assert.equal(await page.evaluate(id => globalThis.artboarding!.projectStore.state.layers.find(item => item.id === id)!.assetId, original.id), original.assetId)
-    await page.select('[data-testid="model-select"]', 'google/gemini-nano-banana-2.1')
+    await page.select('[data-testid="model-select"]', 'google/gemini-nano-banana-3')
     await page.evaluate(() => globalThis.artboarding!.editorStore.set({prompt: 'A localized detail repair'}))
   })
   await check('Several shots run at once and land in one layer as its revisions', async () => {
@@ -1147,7 +1147,7 @@ try {
     assert.equal(pending.length, 3, 'All shots are sent at once')
     const overlays = await page.$$eval('[data-testid="job-overlay"]', nodes => nodes.map(node => node.textContent))
     assert.equal(overlays.length, 1, 'The shots share one overlay')
-    assert.match(overlays[0], /^3 shots · Nano Banana 2\.1 · \d+ s$/)
+    assert.match(overlays[0], /^3 shots · Nano Banana 3 · \d+ s$/)
     assert.equal(await page.$eval('[data-testid="generate"]', node => node.textContent.trim().at(-1)), '3', 'The badge counts every running shot')
     const ghosts = await page.$$eval('[data-testid="generation-job"]', nodes => nodes.map(node => ({
       logo: Boolean(node.querySelector('[data-testid="generation-job-logo"]')),
@@ -1233,7 +1233,7 @@ try {
     await release()
     await settled(before.layers + 1)
     const sent = requests.slice(count)
-    assert.deepEqual(sent.map(request => request.model), ['google/gemini-nano-banana-2.1', 'google/gemini-nano-banana-2.1', 'x-ai/grok-imagine-image-2.0'])
+    assert.deepEqual(sent.map(request => request.model), ['google/gemini-nano-banana-3', 'google/gemini-nano-banana-3', 'x-ai/grok-imagine-image-2.0'])
     assert.deepEqual(sent[2].input_references, sent[0].input_references, 'The joining take sends the very same input images')
     const layerState = () => page.evaluate(() => {
       const h = globalThis.artboarding!
@@ -1246,7 +1246,7 @@ try {
       }
     })
     const first = await layerState()
-    assert.deepEqual(first.models.toSorted(), ['google/gemini-nano-banana-2.1', 'google/gemini-nano-banana-2.1', 'x-ai/grok-imagine-image-2.0'])
+    assert.deepEqual(first.models.toSorted(), ['google/gemini-nano-banana-3', 'google/gemini-nano-banana-3', 'x-ai/grok-imagine-image-2.0'])
     assert.equal(first.sharedCanvas, true, 'The takes share one captured canvas')
     // Elsewhere, the same prompt is a generation of its own.
     await page.evaluate(frame => globalThis.artboarding!.editorStore.set({frame: {
@@ -1311,7 +1311,7 @@ try {
       layers: before.layers,
       ingredients: before.ingredients,
     })
-    await page.select('[data-testid="model-select"]', 'google/gemini-nano-banana-2.1')
+    await page.select('[data-testid="model-select"]', 'google/gemini-nano-banana-3')
   })
   await check('Transform presets ignore the prompt and add a collection item with the current model, resolution and ratio', async () => {
     const before = await page.evaluate(() => {
@@ -1349,7 +1349,7 @@ try {
     assert.equal(requests.length, count + 1)
     const request = requests.at(-1)!
     assert.equal(request.prompt, 'Extract the subject of this image in high quality on a neutral background')
-    assert.equal(request.model, 'google/gemini-nano-banana-2.1')
+    assert.equal(request.model, 'google/gemini-nano-banana-3')
     assert.equal(request.aspect_ratio, '3:2')
     assert.equal(request.resolution, '2K')
     assert.equal(request.input_references.length, 1, 'The collection image is the only input image')
@@ -1381,7 +1381,7 @@ try {
       }
     })
     assert.equal(details.prompt, 'Extract the subject of this image in high quality on a neutral background')
-    assert.deepEqual([details.inference.Model, details.inference.Ratio, details.inference.Resolution, details.inference.Cost], ['Nano Banana 2.1', '3:2', '2K', '$ 0.0250'])
+    assert.deepEqual([details.inference.Model, details.inference.Ratio, details.inference.Resolution, details.inference.Cost], ['Nano Banana 3', '3:2', '2K', '$ 0.0250'])
     assert.equal(details.inputs, 1, 'The collection image was the only input image')
     await page.screenshot({path: 'out/test/screenshots/collection-dialog-generation.png'})
     const shownImage = () => page.$eval('[data-testid="collection-dialog-image"]', image => image.getAttribute('src'))
@@ -2287,6 +2287,49 @@ try {
     await page.reload({waitUntil: 'networkidle0'})
     await ready(page)
     assert.equal(await page.evaluate(() => globalThis.artboarding!.projectStore.state.layers.length), 0)
+  })
+  await check('Resolution and quality default to the highest tiers and follow their model across switches and reloads', async () => {
+    await using context = await browser.createBrowserContext()
+    const target = await context.newPage()
+    await wire(target)
+    const nano = 'google/gemini-nano-banana-3'
+    const sunburst = 'gpt-image-2.6-sunburst'
+    const url = `${appOrigin}/?debug=true&ai_endpoint=https://example.invalid&models=${nano},${sunburst},muse-image-1.0`
+    const selectModel = (id: string) => target.select('[data-testid="model-select"]', id)
+    const settings = () => target.evaluate(() => {
+      const {modelId, resolution, quality} = globalThis.artboarding!.editorStore.state
+      return [modelId, resolution, quality]
+    })
+    await target.goto(url, {waitUntil: 'networkidle0'})
+    await ready(target)
+    assert.deepEqual(await settings(), [nano, '4K', 'high'])
+    await target.select('select[aria-label="Resolution"]', '1K')
+    await target.select('select[aria-label="Quality"]', 'minimal')
+    await selectModel(sunburst)
+    assert.deepEqual(await settings(), [sunburst, '4K', 'max'])
+    // Leave IndexedDB one change behind, as it can be on an immediate reload.
+    await target.evaluate(async () => {
+      const h = globalThis.artboarding!
+      await h.flushAutosave()
+      h.persistenceStore.set({paused: true})
+    })
+    await target.select('select[aria-label="Resolution"]', '2K')
+    await target.select('select[aria-label="Quality"]', 'auto')
+    await selectModel(nano)
+    assert.deepEqual(await settings(), [nano, '1K', 'minimal'])
+    await selectModel(sunburst)
+    await target.reload({waitUntil: 'networkidle0'})
+    await ready(target)
+    assert.deepEqual(await settings(), [sunburst, '2K', 'auto'])
+    await selectModel('muse-image-1.0')
+    assert.deepEqual(await settings(), ['muse-image-1.0', '', 'high'])
+    await selectModel(nano)
+    assert.deepEqual(await settings(), [nano, '1K', 'minimal'])
+    await target.goto(`${url}&model=${sunburst}&quality=low`, {waitUntil: 'networkidle0'})
+    await ready(target)
+    assert.deepEqual(await settings(), [sunburst, '2K', 'low'])
+    await selectModel(nano)
+    assert.deepEqual(await settings(), [nano, '1K', 'minimal'])
   })
   await check('?openrouter_host sends discovery and generations to another host, and ?openrouter_key=false sends no key', async () => {
     const generateThrough = async (query: string) => {

@@ -97,12 +97,15 @@ const museImageHook: ModelHook = (body, {aspectRatio, quality}) => ({
  */
 export const modelTraits: ReadonlyArray<ModelTraits> = [
   {
-    // Tested through CLIProxyAPI on 2026-11-13 at 1K: 13 ratios returned images; 16:9 hit quota. 1:8 and 8:1 differ by ~4%.
-    pattern: '{,*/}gemini-3.1-flash-image',
-    title: 'Gemini 3.1 Flash Image',
+    // CLIProxyAPI hands image_config and reasoning_effort to Gemini as imageConfig and thinkingLevel, but its quota of 12 images per 5 hours left no room for testing, so these were tested on 2026-12-10 through OpenRouter’s chat endpoint, which takes the same fields: 1:8, 8:1, 4:1 and 21:9 came back exact at 1K (352×2816 to 2816×352 px), 16:9 at 2K was 2720×1530 px and at 4K 5440×3060 px.
+    pattern: '{,*/}gemini-nano-banana-3',
+    title: 'Nano Banana 3',
     ratios: ['1:1', '1:4', '1:8', '2:3', '3:2', '3:4', '4:1', '4:3', '4:5', '5:4', '8:1', '9:16', '16:9', '21:9'],
-    // Thinking levels from CLIProxyAPI’s model registry; the catalog resolutions (512–4K) stay.
-    controls: {quality: ['minimal', 'high']},
+    // 8K (10880×6120 px at 16:9) exceeds the 64 MP decoding limit. Of the thinking levels, only minimal (300 thinking tokens, 5 s) and high (1600, 10 s) differ; low, medium and xhigh think like high.
+    controls: {
+      resolution: ['1K', '2K', '4K'],
+      quality: ['minimal', 'high'],
+    },
     hook: geminiThinkingHook,
   },
   {
@@ -134,6 +137,15 @@ export const modelTraits: ReadonlyArray<ModelTraits> = [
     ratios: ['1:16', '1:8', '1:4', '1:3', '9:21', '1:2', '9:16', '2:3', '5:7', '3:4', '4:5', '1:1', '5:4', '4:3', '7:5', '3:2', '16:9', '2:1', '21:9', '3:1', '4:1', '8:1', '16:1'],
     controls: {quality: ['low', 'high']},
     hook: museImageHook,
+  },
+  // Retired models keep their titles, so layers and collection items made with them stay readable.
+  {
+    pattern: '{,*/}gemini-nano-banana-2.1',
+    title: 'Nano Banana 2.1',
+  },
+  {
+    pattern: '{,*/}gemini-3.1-flash-image',
+    title: 'Gemini 3.1 Flash Image',
   },
   {
     pattern: '{,*/}gemini-nano-banana-*',

@@ -51,7 +51,7 @@ describe('prompt parts', () => {
     expect(createInterleavedPromptParts('restyle [image 1]', ['a']).map(part => part.type)).toEqual(['text', 'image'])
   })
   test('model IDs pick their factory by pattern', () => {
-    expect(getPromptPartsFactory('gemini-3.1-flash-image')).toBe(createInterleavedPromptParts)
+    expect(getPromptPartsFactory('gemini-nano-banana-3')).toBe(createInterleavedPromptParts)
     expect(getPromptPartsFactory('gpt-image-2.5-sunburst')).toBe(createSequentialPromptParts)
   })
 })

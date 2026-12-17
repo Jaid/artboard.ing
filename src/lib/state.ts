@@ -5,10 +5,11 @@ import type {MaskSettings} from './mask.ts'
 import type {Flip, Rotation} from './orientation.ts'
 import type {RatioString} from './ratio.ts'
 
-import queryParameters, {customModelIds} from '#src/queryParameters.ts'
+import queryParameters, {customModelIds, modelOverrides} from '#src/queryParameters.ts'
 
 import {rectFromCenter, sizeFromArea} from './geometry.ts'
 import {getModel} from './models/index.ts'
+import {getModelSettings} from './models/settings.ts'
 import {closestRatio, isRatioString, parseRatio} from './ratio.ts'
 import {HistoryStore, Store} from './store/index.ts'
 
@@ -227,9 +228,8 @@ export const createInitialEditorState = (): EditorState => ({
   modelId: initialModel.id,
   notices: [],
   prompt: queryParameters.prompt,
-  quality: initialModel.normalizeQuality(queryParameters.quality),
+  ...getModelSettings(initialModel, modelOverrides),
   ratio: initialRatio,
-  resolution: initialModel.normalizeResolution(queryParameters.resolution),
   selectedLayerId: null,
   sessionCost: 0,
   shots: queryParameters.shots,

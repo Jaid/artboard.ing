@@ -13,6 +13,7 @@ import {getGenerationRegion} from './generationRegion.ts'
 import {containSize, coverRect, rectCenter, rectFromCenter, sizeFromArea} from './geometry.ts'
 import {createThumbnailDataUrl, looksLikeImage, normalizeImportedImage} from './image.ts'
 import {getModel} from './models/index.ts'
+import {getModelSettings, saveModelSettings} from './models/settings.ts'
 import {getErrorMessage, notify} from './notices.ts'
 import {closestRatio, parseRatio} from './ratio.ts'
 import {normalizeShots} from './shots.ts'
@@ -84,12 +85,10 @@ export const fitViewToContent = () => {
 
 export const setModel = (modelId: string) => {
   const model = getModel(modelId)
-  editorStore.set(state => ({
-    ...state,
+  editorStore.set({
     modelId: model.id,
-    resolution: model.normalizeResolution(state.resolution),
-    quality: model.normalizeQuality(state.quality),
-  }))
+    ...getModelSettings(model),
+  })
   const {ratio} = editorStore.state
   if (!model.supportsRatio(ratio)) {
     setRatio(closestRatio(parseRatio(ratio), model.aspectRatios))
@@ -97,10 +96,12 @@ export const setModel = (modelId: string) => {
 }
 
 export const setResolution = (resolution: string) => {
+  saveModelSettings(editorStore.state.modelId, {resolution})
   editorStore.set({resolution})
 }
 
 export const setQuality = (quality: string) => {
+  saveModelSettings(editorStore.state.modelId, {quality})
   editorStore.set({quality})
 }
 

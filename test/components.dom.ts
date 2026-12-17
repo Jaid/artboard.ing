@@ -48,7 +48,7 @@ const revision = (id: string) => ({
 const createTransformJob = (id: string, status: Job['status']): Job => ({
   id,
   controller: new AbortController,
-  modelId: 'google/gemini-nano-banana-2.1',
+  modelId: 'google/gemini-nano-banana-3',
   prompt: 'Extract the subject of this image in high quality on a neutral background',
   startedAt: Date.now(),
   status,
@@ -59,7 +59,7 @@ const createTransformJob = (id: string, status: Job['status']): Job => ({
   ...status === 'failed' ? {error: 'Image API request failed (HTTP 402).'} : {},
 })
 /** a shot of a generation for the canvas, in a 3:1 frame */
-const createShotJob = (id: string, status: Job['status'], modelId = 'google/gemini-nano-banana-2.1'): Job => ({
+const createShotJob = (id: string, status: Job['status'], modelId = 'google/gemini-nano-banana-3'): Job => ({
   id,
   controller: new AbortController,
   modelId,
@@ -75,6 +75,7 @@ const menuItems = (container: HTMLElement) => [...container.querySelectorAll<HTM
 const getDialog = (container: HTMLElement) => container.querySelector<HTMLDialogElement>('[data-testid="collection-dialog"]')!
 afterEach(() => {
   cleanup()
+  localStorage.clear()
   jest.useRealTimers()
   act(() => {
     resetProject()
@@ -104,6 +105,27 @@ describe('PromptPanel', () => {
     fireEvent.change(container.querySelector('[data-testid="model-select"]')!, {target: {value: 'x-ai/grok-imagine-image-2.0'}})
     expect(editorStore.state.modelId).toBe('x-ai/grok-imagine-image-2.0')
     expect(getModel(editorStore.state.modelId).supportsRatio(editorStore.state.ratio)).toBe(true)
+  })
+  test('stale model preferences fall back independently without changing the saved tiers of another model', async () => {
+    const nano = 'google/gemini-nano-banana-3'
+    const grok = 'x-ai/grok-imagine-image-2.0'
+    localStorage.setItem(`artboarding:resolution:${nano}`, '1K')
+    localStorage.setItem(`artboarding:resolution:${grok}`, '4K')
+    localStorage.setItem(`artboarding:quality:${grok}`, 'low')
+    editorStore.set(createInitialEditorState())
+    const {getByLabelText} = await renderComponent('PromptPanel')
+    const change = (label: string, value: string) => fireEvent.change(getByLabelText(label, {selector: 'select'}), {target: {value}})
+    expect(editorStore.state.resolution).toBe('1K')
+    change('Image model', grok)
+    expect(editorStore.state.resolution).toBe('2K')
+    expect(editorStore.state.quality).toBe('low')
+    change('Resolution', '1K')
+    change('Quality', 'medium')
+    expect(localStorage.getItem(`artboarding:resolution:${grok}`)).toBe('1K')
+    expect(localStorage.getItem(`artboarding:quality:${grok}`)).toBe('medium')
+    change('Image model', nano)
+    expect(editorStore.state.resolution).toBe('1K')
+    expect(editorStore.state.quality).toBe('')
   })
   test('the frame toggle reflects its state after each click', async () => {
     const {container} = await renderComponent('PromptPanel')
@@ -163,7 +185,7 @@ describe('Ingredients', () => {
     const {container} = await renderComponent('Ingredients')
     const tiles = [...container.querySelectorAll<HTMLElement>('[data-testid="transform-job"]')]
     expect(tiles.map(tile => tile.dataset.status)).toEqual(['running', 'failed'])
-    expect(tiles[0].getAttribute('aria-label')).toStartWith('Extract subject of ![1] · Nano Banana 2.1')
+    expect(tiles[0].getAttribute('aria-label')).toStartWith('Extract subject of ![1] · Nano Banana 3')
     expect(tiles[0].querySelector('[aria-label="Retry"]')).toBeNull()
     expect(tiles[1].getAttribute('aria-label')).toBe('Extract subject of ![1] failed: Image API request failed (HTTP 402).')
     expect(tiles[1].querySelector('[aria-label="Retry"]')).not.toBeNull()
@@ -181,10 +203,10 @@ describe('Ingredients', () => {
     // They stand in the order they were requested, transforms included; failed shots report on the canvas instead.
     expect([...container.querySelectorAll<HTMLElement>('[data-testid="generation-job"], [data-testid="transform-job"]')].map(tile => tile.dataset.testid)).toEqual(['generation-job', 'transform-job', 'generation-job'])
     const ghosts = [...container.querySelectorAll<HTMLElement>('[data-testid="generation-job"]')]
-    expect(ghosts.map(ghost => ghost.getAttribute('aria-label'))).toEqual(['Generating with Nano Banana 2.1 · 0 s', 'Generating with Grok Imagine 2.0 · 0 s'])
+    expect(ghosts.map(ghost => ghost.getAttribute('aria-label'))).toEqual(['Generating with Nano Banana 3 · 0 s', 'Generating with Grok Imagine 2.0 · 0 s'])
     // Shaped like the frame, as far as thumbnails go.
     expect(ghosts[0].style.aspectRatio).toBe('2 / 1')
-    expect(ghosts[0].title).toBe('A witch\nNano Banana 2.1')
+    expect(ghosts[0].title).toBe('A witch\nNano Banana 3')
     expect(ghosts.every(ghost => ghost.querySelector<HTMLElement>('[data-testid="generation-job-logo"] > span')?.style.getPropertyValue('--icon').startsWith('url("'))).toBe(true)
     expect(container.textContent).not.toContain('Drop, paste or choose images')
     act(() => ghosts[1].querySelector<HTMLButtonElement>('[aria-label="Cancel shot"]')!.click())
@@ -272,7 +294,7 @@ describe('JobOverlay', () => {
     const shot = (id: string, status: Job['status']): Job => ({
       id,
       controller: new AbortController,
-      modelId: 'google/gemini-nano-banana-2.1',
+      modelId: 'google/gemini-nano-banana-3',
       prompt: 'A witch',
       startedAt: Date.now(),
       status,
@@ -289,7 +311,7 @@ describe('JobOverlay', () => {
       rect: createRect(100, 100),
     }))
     expect(container.querySelectorAll('[data-testid="job-overlay"]')).toHaveLength(1)
-    expect(container.textContent).toContain('3 shots · Nano Banana 2.1 · 0 s')
+    expect(container.textContent).toContain('3 shots · Nano Banana 3 · 0 s')
     expect(container.textContent).toContain('2 shots failed: Image API request failed (HTTP 402).')
     act(() => container.querySelector<HTMLButtonElement>('[title="Cancel 3 generations"]')!.click())
     expect(jobs.slice(0, 3).every(job => job.controller.signal.aborted)).toBe(true)
@@ -350,7 +372,7 @@ describe('collection dialog', () => {
     expect(dialog.querySelector('details')?.textContent).toBe('Sent to the modelA witch [image 2] on a broom')
     const inference = Object.fromEntries([...dialog.querySelectorAll('[data-testid="collection-dialog-inference"] dt')].map(term => [term.textContent, term.nextElementSibling?.textContent]))
     expect(inference).toMatchObject({
-      Model: 'Nano Banana 2.1',
+      Model: 'Nano Banana 3',
       Ratio: '1:1',
       Resolution: '2K',
       Quality: 'high',

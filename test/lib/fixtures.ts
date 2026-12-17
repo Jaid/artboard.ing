@@ -41,7 +41,7 @@ export const createEvidence = (id: string, extra: Partial<GenerationEvidence> = 
   capturedAt: 0,
   compiledPrompt: 'a cat',
   frame: createRect(100, 100),
-  modelId: 'google/gemini-nano-banana-2.1',
+  modelId: 'google/gemini-nano-banana-3',
   outputAssetId: `out-${id}`,
   prompt: 'a cat',
   quality: '',

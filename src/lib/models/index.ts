@@ -24,7 +24,18 @@ export type ImageCatalogEntry = {
   supported_parameters: Record<string, Capability>
 }
 export const requestedModelIds: ReadonlyArray<string> = snapshot.data.map(row => row.id)
-const titles = ['Gemini Flash Lite', 'Gemini Flash', 'Nano Banana 2.1', 'GPT Image Sunburst', 'Flux 3', 'Grok Imagine', 'Seedream Flash', 'Seedream Lite', 'Seedream Pro']
+const titles: Record<string, string> = {
+  'google/gemini-3.1-flash-lite-image': 'Gemini Flash Lite',
+  'google/gemini-nano-banana-3': 'Nano Banana 3',
+  'openai/gpt-image-2.5-sunburst': 'GPT Image Sunburst',
+  'black-forest-labs/flux-3-image': 'Flux 3',
+  'x-ai/grok-imagine-image-2.0': 'Grok Imagine',
+  'bytedance-seed/seedream-5-0-flash': 'Seedream Flash',
+  'bytedance-seed/seedream-5-0-lite': 'Seedream Lite',
+  'bytedance-seed/seedream-5-0-pro': 'Seedream Pro',
+}
+/** Resolution tiers whose answers exceed the 64 MP decoding limit (MAX_PIXELS), like the 10880×6120 px Nano Banana 3 returned at 8K for 16:9 (2026-12-10), so they would be paid for and then rejected. */
+const undecodableResolutions: ReadonlySet<string> = new Set(['8K'])
 
 /** Treat discovery data as untrusted. Absence in this catalog is not a claim about account access. */
 export function parseImageCatalog(value: unknown): Array<ImageCatalogEntry> {
@@ -108,7 +119,7 @@ class CatalogImageModel extends ImageModel {
     return getEndpointTraits(this)?.controls?.quality ?? values(this.id, 'quality')
   }
   get resolutions(): ReadonlyArray<string> {
-    return getEndpointTraits(this)?.controls?.resolution ?? values(this.id, 'resolution')
+    return getEndpointTraits(this)?.controls?.resolution ?? values(this.id, 'resolution').filter(resolution => !undecodableResolutions.has(resolution))
   }
   get title(): string {
     return getTraits(this)?.title ?? this.catalogTitle
@@ -117,7 +128,7 @@ class CatalogImageModel extends ImageModel {
     return getTraits(this)?.vendor ?? this.id.split('/')[0]
   }
 }
-const catalogModels: ReadonlyArray<ImageModel> = requestedModelIds.map((id, i) => new CatalogImageModel(id, titles[i]))
+const catalogModels: ReadonlyArray<ImageModel> = snapshot.data.map(row => new CatalogImageModel(row.id, titles[row.id] ?? row.name))
 const defaultCustomRatios: ReadonlyArray<RatioString> = ['1:1', '3:4', '4:3', '9:16', '16:9']
 /** a model given by a model_id query parameter or a models ID the catalog lacks; capabilities come from a catalog model with the same ID, if there is one */
 class CustomImageModel extends ImageModel {
@@ -175,7 +186,7 @@ export const pickListedModels = (available: ReadonlyArray<ImageModel>, listedIds
 }
 /** custom models come first, so they win over a catalog model whose short ID they share */
 export const models: ReadonlyArray<ImageModel> = pickListedModels([...customModels, ...catalogModels], queryParameters.models, customModels.filter(model => customModelIds.includes(model.id)))
-export const defaultModelId = 'google/gemini-nano-banana-2.1'
+export const defaultModelId = 'google/gemini-nano-banana-3'
 export const defaultModel = (queryParameters.models.length ? models[0] : customModels.at(0)) ?? models.find(model => model.id === defaultModelId) ?? models[0]
 export const findModel = (id: unknown) => (typeof id === 'string' ? findIn(models, id.trim()) : undefined)
 export const getModel = (id: unknown): ImageModel => findModel(id) ?? defaultModel

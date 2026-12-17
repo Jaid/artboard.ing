@@ -1,13 +1,14 @@
 import type {PersistedEditorState, StoredProject} from './persistence.ts'
 import type {ProjectDocument} from './state.ts'
 
-import queryParameters, {customModelIds, searchParams} from '#src/queryParameters.ts'
+import queryParameters, {customModelIds, modelOverrides, searchParams} from '#src/queryParameters.ts'
 
 import {setModel, setRatio} from './actions.ts'
 import {assets} from './assets.ts'
 import {createThumbnailDataUrl} from './image.ts'
 import {isRecord} from './isRecord.ts'
-import {getModel} from './models/index.ts'
+import {findModel, getModel} from './models/index.ts'
+import {overrideModelSettings, recoverModelSettings} from './models/settings.ts'
 import {getErrorMessage, notify} from './notices.ts'
 import {isPersistenceAvailable, loadAssets, loadProject, saveProject} from './persistence.ts'
 import {collectDocumentAssetIds, parseEditor, parseProjectDocument} from './projectSchema.ts'
@@ -130,27 +131,29 @@ async function restore() {
     ...editor,
     prompt: searchParams.has('prompt') ? queryParameters.prompt : editor.prompt,
   })
-  if (customModelIds.length) {
-    setModel(customModelIds.includes(editor.modelId) ? editor.modelId : customModelIds[0])
-  } else {
-    setModel(searchParams.has('model') ? queryParameters.model : editor.modelId)
+  // parseEditor substitutes the default model for retired IDs. Never copy their settings onto it.
+  const savedModel = isRecord(raw.editor) && findModel(raw.editor.modelId)
+  if (savedModel) {
+    recoverModelSettings(savedModel, editor)
   }
+  return true
+}
+function applyStartupSettings() {
+  const {modelId} = editorStore.state
+  let selected = searchParams.has('model') ? queryParameters.model : modelId
+  if (customModelIds.length) {
+    selected = customModelIds.includes(modelId) ? modelId : customModelIds[0]
+  }
+  const model = getModel(selected)
+  overrideModelSettings(model.id, modelOverrides)
+  setModel(model.id)
   if (searchParams.has('ratio')) {
-    const model = getModel(editorStore.state.modelId)
     const requested = isRatioString(queryParameters.ratio) ? queryParameters.ratio : '1:1'
     setRatio(model.supportsRatio(requested) ? requested : closestRatio(parseRatio(requested), model.aspectRatios))
-  }
-  const model = getModel(editorStore.state.modelId)
-  if (searchParams.has('resolution')) {
-    editorStore.set({resolution: model.normalizeResolution(queryParameters.resolution)})
-  }
-  if (searchParams.has('quality')) {
-    editorStore.set({quality: model.normalizeQuality(queryParameters.quality)})
   }
   if (searchParams.has('shots')) {
     editorStore.set({shots: queryParameters.shots})
   }
-  return true
 }
 let started = false
 export async function startAutosave() {
@@ -170,6 +173,7 @@ export async function startAutosave() {
       notify('error', 'Recovery is paused. Stored data has not been changed. Open a valid project or choose New project to resume saving.')
     }
   }
+  applyStartupSettings()
   persistenceStore.set({hydrated: true})
   projectStore.subscribe(scheduleSave)
   let previous = getPersistedEditorState()

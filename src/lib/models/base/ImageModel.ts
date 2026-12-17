@@ -6,6 +6,10 @@ export type GenerationSettings = {
   resolution?: string
 }
 
+// Live discovery need not list the tiers in ascending order. Flux mixes pixel counts and K tiers.
+const qualityLevels = ['max', 'xhigh', 'high', 'medium', 'low', 'minimal']
+const resolutionSize = (tier: string) => Number.parseFloat(tier) * (/k$/i.test(tier) ? 1024 : 1) || 0
+
 /**
  * an image generation model reachable through OpenRouter’s Image API
  *
@@ -25,16 +29,11 @@ export abstract class ImageModel {
   abstract readonly title: string
   abstract readonly vendor: string
   get defaultQuality() {
-    if (this.qualities.includes('auto')) {
-      return 'auto'
-    }
-    return this.qualities.includes('medium') ? 'medium' : this.qualities.at(-1) ?? ''
+    const levels = this.qualities
+    return qualityLevels.find(level => levels.includes(level)) ?? levels.findLast(level => level !== 'auto') ?? levels.at(-1) ?? ''
   }
   get defaultResolution() {
-    if (this.resolutions.includes('1K')) {
-      return '1K'
-    }
-    return this.resolutions.at(0) ?? ''
+    return this.resolutions.reduce((best, tier) => (resolutionSize(tier) >= resolutionSize(best) ? tier : best), '')
   }
   /** the model slug without its vendor prefix */
   get shortId() {

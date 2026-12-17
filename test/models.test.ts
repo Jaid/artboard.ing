@@ -18,12 +18,31 @@ const request = {
   }],
 }
 describe('models', () => {
-  test('Gemini 3.1 Flash Image endpoint ratios resolve with or without vendor prefix', () => {
+  test('Nano Banana 3 endpoint ratios resolve with or without vendor prefix', () => {
     const ratios = ['1:1', '1:4', '1:8', '2:3', '3:2', '3:4', '4:1', '4:3', '4:5', '5:4', '8:1', '9:16', '16:9', '21:9'] as const
-    expect(findEndpointRatios('gemini-3.1-flash-image')).toEqual(ratios)
-    expect(findEndpointRatios('google/gemini-3.1-flash-image')).toEqual(ratios)
+    expect(findEndpointRatios('gemini-nano-banana-3')).toEqual(ratios)
+    expect(findEndpointRatios('google/gemini-nano-banana-3')).toEqual(ratios)
     expect(findEndpointRatios('gemini-nano-banana-2.1')).toBeUndefined()
+    expect(findEndpointRatios('gemini-3.1-flash-image')).toBeUndefined()
     expect(findEndpointRatios('gemini-3.1-flash-lite-image')).toBeUndefined()
+  })
+  test('Nano Banana 3 offers the decodable resolutions and the thinking levels that differ', () => {
+    expect(findModelTraits('gemini-nano-banana-3')?.controls).toEqual({
+      resolution: ['1K', '2K', '4K'],
+      quality: ['minimal', 'high'],
+    })
+    expect(findModelTraits('gemini-nano-banana-3')?.hook?.({quality: 'minimal'}, {quality: 'minimal'})).toEqual({reasoning_effort: 'minimal'})
+  })
+  test('resolution tiers beyond the decoding limit are not offered, even if the catalog lists them', () => {
+    const nanoBanana = getModel('google/gemini-nano-banana-3')
+    expect(catalog.data.find(row => row.id === nanoBanana.id)?.supported_parameters.resolution?.values).toContain('8K')
+    expect(nanoBanana.resolutions).toEqual(['1K', '2K', '4K'])
+    expect(nanoBanana.getRequestOptions({resolution: '8K'})).toEqual({resolution: '4K'})
+    expect(() => validateImageRequest({
+      ...request,
+      model: nanoBanana.id,
+      resolution: '8K',
+    })).toThrow('Unsupported resolution')
   })
   test('Grok Imagine Image 2.0 exposes only ratios verified through CLIProxyAPI', () => {
     const ratios = ['1:1', '3:4', '4:3', '9:16', '16:9', '2:3', '3:2', '9:20', '20:9'] as const
@@ -94,8 +113,8 @@ describe('models', () => {
     expect(sunburst?.icon?.monochrome).toBe(true)
     expect(findModelTraits('gpt-image-2.6-flare')?.title).toBeUndefined()
     expect(findModelTraits('gpt-image-2.6-flare')?.vendor).toBe('OpenAI')
-    expect(findModelTraits('gemini-nano-banana-2.1')?.vendor).toBe('Google')
-    expect(findModelTraits('gemini-nano-banana-2.1')?.icon).not.toEqual(findModelTraits('gemini-3.1-flash-image')?.icon)
+    expect(findModelTraits('gemini-nano-banana-3')?.vendor).toBe('Google')
+    expect(findModelTraits('gemini-nano-banana-3')?.icon).not.toEqual(findModelTraits('gemini-3.1-flash-lite-image')?.icon)
     expect(findModelTraits('muse-image-1.0')?.vendor).toBe('Meta')
     expect(findModelTraits('unknown-model')).toBeUndefined()
   })
@@ -104,7 +123,7 @@ describe('models', () => {
       expect(model.icon?.url).toBeString()
       expect(model.vendor).toBe(findModelTraits(model.shortId)!.vendor!)
     }
-    expect(getModel('google/gemini-3.1-flash-image').title).toBe('Gemini 3.1 Flash Image')
+    expect(getModel('google/gemini-nano-banana-3').title).toBe('Nano Banana 3')
     expect(getModel('google/gemini-3.1-flash-lite-image').title).toBe('Gemini Flash Lite')
   })
   test('the picker includes every model in the bundled image catalog', () => {
@@ -116,23 +135,32 @@ describe('models', () => {
       architecture: {output_modalities: ['image']},
     }]})).toThrow()
   })
-  test('Nano Banana 2.1 is the default', () => {
-    expect(defaultModel.id).toBe('google/gemini-nano-banana-2.1')
-    expect(getModel(undefined).title).toBe('Nano Banana 2.1')
+  test('Nano Banana 3 is the default', () => {
+    expect(defaultModel.id).toBe('google/gemini-nano-banana-3')
+    expect(getModel(undefined).title).toBe('Nano Banana 3')
+  })
+  test('retired models are no longer offered', () => {
+    for (const id of ['google/gemini-nano-banana-2.1', 'google/gemini-3.1-flash-image']) {
+      expect(findModel(id)).toBeUndefined()
+      expect(getModel(id)).toBe(defaultModel)
+    }
   })
   test('models resolve with or without vendor prefix', () => {
-    expect(findModel('gemini-3.1-flash-image')?.id).toBe('google/gemini-3.1-flash-image')
+    expect(findModel('gemini-nano-banana-3')?.id).toBe('google/gemini-nano-banana-3')
     expect(findModel('gpt-image-2.5-sunburst')?.id).toBe('openai/gpt-image-2.5-sunburst')
     expect(findModel('nope')).toBeUndefined()
     expect(getModel('nope')).toBe(defaultModel)
   })
   test('a models list limits the picker to its models in its order', () => {
     expect(pickListedModels(models, [])).toBe(models)
-    expect(pickListedModels(models, ['x-ai/grok-imagine-image-2.0', 'gemini-3.1-flash-image', 'nope', 'grok-imagine-image-2.0']).map(model => model.id)).toEqual(['x-ai/grok-imagine-image-2.0', 'google/gemini-3.1-flash-image'])
+    expect(pickListedModels(models, ['x-ai/grok-imagine-image-2.0', 'gemini-nano-banana-3', 'nope', 'grok-imagine-image-2.0']).map(model => model.id)).toEqual(['x-ai/grok-imagine-image-2.0', 'google/gemini-nano-banana-3'])
     const pinned = getModel('openai/gpt-image-2.5-sunburst')
-    expect(pickListedModels(models, ['gemini-3.1-flash-image', 'gpt-image-2.5-sunburst'], [pinned]).map(model => model.id)).toEqual(['openai/gpt-image-2.5-sunburst', 'google/gemini-3.1-flash-image'])
+    expect(pickListedModels(models, ['gemini-nano-banana-3', 'gpt-image-2.5-sunburst'], [pinned]).map(model => model.id)).toEqual(['openai/gpt-image-2.5-sunburst', 'google/gemini-nano-banana-3'])
   })
   test('any model ID can be described, offered or not', () => {
+    expect(describeModel('google/gemini-nano-banana-3').title).toBe('Nano Banana 3')
+    expect(describeModel('google/gemini-nano-banana-2.1').title).toBe('Nano Banana 2.1')
+    expect(describeModel('google/gemini-nano-banana-2.1').icon).toEqual(describeModel('google/gemini-nano-banana-3').icon)
     expect(describeModel('google/gemini-3.1-flash-image').title).toBe('Gemini 3.1 Flash Image')
     expect(describeModel('gpt-image-2.6-sunburst').title).toBe('GPT Image 2.6 Sunburst')
     expect(describeModel('gpt-image-2.6-sunburst').icon?.monochrome).toBe(true)
@@ -148,29 +176,35 @@ describe('models', () => {
       expect(model.aspectRatios.every(isRatioString)).toBe(true)
     }
   })
+  test('each control defaults to its highest available tier', () => {
+    expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({})).toEqual({quality: 'max'})
+    expect(getModel('black-forest-labs/flux-3-image').getRequestOptions({})).toEqual({resolution: '4K'})
+    expect(getModel('bytedance-seed/seedream-5-0-lite').getRequestOptions({})).toEqual({resolution: '4K'})
+    expect(getModel('google/gemini-3.1-flash-lite-image').getRequestOptions({})).toEqual({resolution: '1K'})
+  })
   test('request options only contain supported values', () => {
     expect(getModel('x-ai/grok-imagine-image-2.0').getRequestOptions({
       resolution: '4K',
       quality: 'max',
     })).toEqual({
-      resolution: '1K',
+      resolution: '2K',
       quality: 'medium',
     })
     expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({quality: 'high'})).toEqual({quality: 'high'})
-    expect(getModel('bytedance-seed/seedream-5-0-lite').getRequestOptions({})).toEqual({resolution: '2K'})
+    expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({quality: 'auto'})).toEqual({quality: 'auto'})
   })
 })
 describe('Image API requests', () => {
   test('aliases are normalized and extra provider fields are discarded', () => {
     const parsed = validateImageRequest({
       ...request,
-      model: 'gemini-3.1-flash-image',
+      model: 'gemini-nano-banana-3',
       n: 99,
       messages: ['wrong endpoint'],
       tools: ['unsafe extra'],
       secret: 'not forwarded',
     })
-    expect(parsed.model).toBe('google/gemini-3.1-flash-image')
+    expect(parsed.model).toBe('google/gemini-nano-banana-3')
     expect(parsed.n).toBe(1)
     expect(Object.keys(parsed).toSorted((a, b) => a.localeCompare(b))).toEqual(['aspect_ratio', 'input_references', 'model', 'n', 'prompt', 'resolution'])
   })

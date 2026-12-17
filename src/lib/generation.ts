@@ -16,7 +16,7 @@ import {createId} from './createId.ts'
 import {createDemoImage} from './demo.ts'
 import {findContextMatch} from './generationContext.ts'
 import {getGenerationRegion} from './generationRegion.ts'
-import {blobToDataUrl, encodeCanvas, normalizeImage, prepareUpstreamImage} from './image.ts'
+import {blobToDataUrl, encodeLossless, normalizeImage} from './image.ts'
 import {maxImageResponseBytes, readBoundedBody, readImageResult, validateImageRequest} from './imageApi.ts'
 import {getModel} from './models/index.ts'
 import {getErrorMessage, notify} from './notices.ts'
@@ -26,6 +26,7 @@ import {closestRatio, parseRatio} from './ratio.ts'
 import {getRevisions, withAddedRevision} from './revisions.ts'
 import {defaultGeneratedMask, editorStore, projectStore} from './state.ts'
 import {findTransformPreset} from './transformPresets.ts'
+import {encodeUpstreamImages} from './upstreamImages.ts'
 
 export const emptyCanvasColor = queryParameters.transparent_color
 /** image requests that may run at the same time: generations, rerolls and transforms together */
@@ -85,7 +86,7 @@ export const dismissJob = (id: string) => {
 
 /** everything a request needs, captured before anything is encoded or sent */
 type GenerationTask = {
-  /** the canvas inside the frame, freshly rendered or – for rerolls – the exact image the first shot was sent */
+  /** the canvas inside the frame, freshly rendered or – for rerolls – the very capture of the first shot */
   canvas?: {
     assetId: string
   } | {
@@ -113,10 +114,11 @@ type GenerationTask = {
 }
 /** the input images of a task, encoded once and shared by all of its shots */
 type PreparedInputs = {
+  /** the captured canvas inside the frame */
   canvasAsset?: Asset
   /** the first referenced collection image, which a demo transform starts from */
   firstIngredientAsset?: Asset
-  /** the images actually sent for the referenced collection images */
+  /** the referenced collection images; the request carries each of them as it is or recoded for the model, so they stay the same whatever model a take is sent to */
   referenceAssetIds: Array<string>
   request: ImageRequest
 }
@@ -395,35 +397,25 @@ function settleCanvasDestination(task: GenerationTask, inputs: PreparedInputs, j
   settling = step.catch(() => {})
   return step
 }
-/** Encodes the captured canvas and the referenced collection images and builds the request. Every image stays pinned until the releases run. */
+/**
+ * Captures the canvas, encodes the input images for the model and builds the request. Every image stays pinned until the releases run.
+ *
+ * The canvas is captured losslessly. Like the referenced collection images, it is sent as it is unless the model cannot take it so, in which case the request carries it recoded at the highest quality the model takes.
+ */
 async function prepareInputs(task: GenerationTask, releases: Array<() => void>): Promise<PreparedInputs> {
   const ingredientAssets = task.referenceAssetIds.map(id => assets.require(id))
   const capturedCanvas = task.canvas && 'assetId' in task.canvas ? assets.require(task.canvas.assetId) : undefined
   releases.push(assets.pin([...ingredientAssets.map(asset => asset.id), ...capturedCanvas ? [capturedCanvas.id] : []]))
   let canvasAsset: Asset | undefined
-  const referenceAssetIds: Array<string> = []
-  const input_references: Array<{
-    image_url: {url: string}
-    type: 'image_url'
-  }> = []
   if (task.canvas) {
-    canvasAsset = 'canvas' in task.canvas ? await assets.add(await encodeCanvas(task.canvas.canvas, 'webp', 0.98)) : capturedCanvas!
+    canvasAsset = 'canvas' in task.canvas ? await assets.add(await encodeLossless(task.canvas.canvas)) : capturedCanvas!
     releases.push(assets.pin([canvasAsset.id]))
-    input_references.push({
-      type: 'image_url',
-      image_url: {url: await blobToDataUrl(canvasAsset.blob)},
-    })
   }
-  for (const source of ingredientAssets) {
-    const image = await prepareUpstreamImage(source)
-    const sent = image.blob === source.blob ? source : await assets.add(image.blob)
-    releases.push(assets.pin([sent.id]))
-    referenceAssetIds.push(sent.id)
-    input_references.push({
-      type: 'image_url',
-      image_url: {url: image.dataUrl},
-    })
-  }
+  const sent = await encodeUpstreamImages([...canvasAsset ? [canvasAsset] : [], ...ingredientAssets], task.model.inputLimits)
+  const input_references = await Promise.all(sent.map(async blob => ({
+    type: 'image_url' as const,
+    image_url: {url: await blobToDataUrl(blob)},
+  })))
   const request = validateImageRequest({
     model: task.model.id,
     prompt: task.compiledPrompt,
@@ -437,7 +429,7 @@ async function prepareInputs(task: GenerationTask, releases: Array<() => void>):
   return {
     canvasAsset,
     firstIngredientAsset: ingredientAssets[0],
-    referenceAssetIds,
+    referenceAssetIds: ingredientAssets.map(asset => asset.id),
     request,
   }
 }

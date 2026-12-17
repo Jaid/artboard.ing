@@ -3,7 +3,8 @@ import {describe, expect, test} from 'bun:test'
 import {fitWithinLimits, MAX_PIXELS} from '#src/lib/image.ts'
 import {base64PartLength, decodeBase64Parts, maxImageResponseBytes, parseImageResult, readBoundedBody, readImageResult, validateImageRequest} from '#src/lib/imageApi.ts'
 import catalog from '#src/lib/models/catalog.json'
-import {defaultModel, describeModel, findModel, getModel, models, parseImageCatalog, pickListedModels} from '#src/lib/models/index.ts'
+import {defaultInputLimits, defaultModel, describeModel, findModel, getModel, models, parseImageCatalog, pickListedModels} from '#src/lib/models/index.ts'
+import {mergeInputLimits} from '#src/lib/models/inputLimits.ts'
 import {findModelTraits, getGptImageSize, getMuseImageSize, modelTraits} from '#src/lib/models/modelTraits.ts'
 import {isRatioString, parseRatio} from '#src/lib/ratio.ts'
 
@@ -241,6 +242,54 @@ describe('models', () => {
     })
     expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({quality: 'high'})).toEqual({quality: 'high'})
     expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({quality: 'auto'})).toEqual({quality: 'auto'})
+  })
+  test('input images may take what every provider takes, unless the model documents less', () => {
+    expect(getModel('google/gemini-nano-banana-3').inputLimits).toEqual(defaultInputLimits)
+    expect(defaultInputLimits.totalBytes).toBeLessThanOrEqual(30_000_000)
+    expect(getModel('bytedance-seed/seedream-5-0-pro').inputLimits).toEqual({
+      ...defaultInputLimits,
+      maxPixels: 36_000_000,
+      minEdge: 15,
+    })
+    expect(getModel('black-forest-labs/flux-3-image').inputLimits).toEqual({
+      ...defaultInputLimits,
+      maxPixels: 16_777_216,
+      minEdge: 256,
+    })
+  })
+  test('discovery declares the input image limits of a model, ignoring unusable ones', () => {
+    const [entry] = parseImageCatalog({data: [{
+      ...catalog.data.find(row => row.id === 'black-forest-labs/flux-3-image'),
+      supported_parameters: {
+        aspect_ratio: {
+          type: 'enum',
+          values: ['1:1'],
+        },
+        input_references: {
+          type: 'range',
+          min: 0,
+          max: 10,
+          min_edge: 512,
+          max_pixels: -1,
+        },
+      },
+    }]})
+    expect(entry.supported_parameters.input_references).toEqual({
+      type: 'range',
+      min: 0,
+      max: 10,
+      min_edge: 512,
+    })
+  })
+  test('limits that are left out or undefined do not replace others', () => {
+    expect(mergeInputLimits(defaultInputLimits, {maxPixels: 1000}, undefined, {
+      maxPixels: undefined,
+      minEdge: 20,
+    })).toEqual({
+      ...defaultInputLimits,
+      maxPixels: 1000,
+      minEdge: 20,
+    })
   })
 })
 describe('Image API requests', () => {

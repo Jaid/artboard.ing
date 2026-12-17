@@ -5,8 +5,10 @@ import {renderRegion} from './composite.ts'
 import {getExportFormats, getExportPlan, renderExport} from './exporting.ts'
 import {generate, prepareGeneration} from './generation.ts'
 import {encodeCanvas} from './image.ts'
+import {defaultInputLimits} from './models/index.ts'
 import {openPortableProject, serializeProject} from './portableProject.ts'
 import {editorStore, projectStore} from './state.ts'
+import {encodeUpstreamImages} from './upstreamImages.ts'
 import {captureCanvasSnapshot, newProject} from './workspaceIO.ts'
 
 /** Local inspection interface, enabled in development or with ?debug=true. Contains no credentials. */
@@ -26,6 +28,8 @@ export const debugHandle = {
   serializeProject,
   flushAutosave,
   persistenceStore,
+  defaultInputLimits,
+  encodeUpstreamImages,
   previewRequest: async () => {
     const {compiled, model, rendered} = prepareGeneration()
     return {

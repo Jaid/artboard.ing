@@ -212,35 +212,6 @@ export const blobToDataUrl = (blob: Blob) => new Promise<string>((resolve, rejec
   reader.readAsDataURL(blob)
 })
 
-export const maxUpstreamSide = 2048
-const maxUpstreamBytes = 4_000_000
-
-/**
- * Prepares an image for an upstream image endpoint.
- * Formats the endpoints do not accept (SVG, JXL, AVIF, …) and oversized images are converted to WebP on the fly.
- */
-export const prepareUpstreamImage = async ({blob, bitmap, width, height}: DecodedImage & {blob: Blob}): Promise<{
-  blob: Blob
-  dataUrl: string
-}> => {
-  const isAccepted = upstreamMediaTypes.has(blob.type)
-  const isSmallEnough = Math.max(width, height) <= maxUpstreamSide && blob.size <= maxUpstreamBytes
-  if (isAccepted && isSmallEnough) {
-    return {
-      blob,
-      dataUrl: await blobToDataUrl(blob),
-    }
-  }
-  const converted = await encodeCanvas(drawScaled(bitmap, fitWithin({
-    width,
-    height,
-  }, maxUpstreamSide)), 'webp', 0.94)
-  return {
-    blob: converted,
-    dataUrl: await blobToDataUrl(converted),
-  }
-}
-
 export const createThumbnailDataUrl = async (bitmap: ImageBitmap, maxSide = 192) => {
   const canvas = drawScaled(bitmap, fitWithin({
     width: bitmap.width,

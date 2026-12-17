@@ -1,4 +1,5 @@
 import type {RatioString} from '../ratio.ts'
+import type {InputImageLimits} from './inputLimits.ts'
 
 import bytedanceIcon from '@lobehub/icons-static-svg/icons/bytedance-color.svg'
 import fluxIcon from '@lobehub/icons-static-svg/icons/flux.svg'
@@ -33,6 +34,8 @@ export type ModelTraits = {
   }
   hook?: ModelHook
   icon?: ModelIcon
+  /** documented limits of the provider for input images; unlike ratios, controls and reference limits, they apply to OpenRouter as well, and limits the catalog declares win over them */
+  inputs?: Partial<InputImageLimits>
   /** the most input images the endpoint accepts, replacing the catalog limit */
   maxReferences?: number
   /** minimatch pattern of the model ID */
@@ -113,7 +116,7 @@ const museImageHook: ModelHook = (body, {aspectRatio}) => ({
 /**
  * what is known about models, keyed by minimatch patterns of the model ID
  *
- * Every matching entry applies; for each field, the earliest entry that sets it wins, so specific models come before their families. Vendor, title and icon always apply. Ratios, controls and reference limits replace the catalog values only while ai_endpoint is set, because they describe what the endpoint is documented or tested to honor – CLIProxyAPI silently answers some catalog ratios with a square. The hook edits each request to the endpoint.
+ * Every matching entry applies; for each field, the earliest entry that sets it wins, so specific models come before their families. Vendor, title, icon and input limits always apply. Ratios, controls and reference limits replace the catalog values only while ai_endpoint is set, because they describe what the endpoint is documented or tested to honor – CLIProxyAPI silently answers some catalog ratios with a square. The hook edits each request to the endpoint.
  */
 export const modelTraits: ReadonlyArray<ModelTraits> = [
   {
@@ -197,6 +200,14 @@ export const modelTraits: ReadonlyArray<ModelTraits> = [
     },
   },
   {
+    // as declared by OpenRouter’s live discovery on 2026-12-17, which the bundled snapshot predates
+    pattern: '{,*/}flux-3-*',
+    inputs: {
+      maxPixels: 16_777_216,
+      minEdge: 256,
+    },
+  },
+  {
     pattern: '{,*/}flux-*',
     vendor: 'Black Forest Labs',
     icon: {
@@ -208,6 +219,11 @@ export const modelTraits: ReadonlyArray<ModelTraits> = [
     pattern: '{,*/}seedream-*',
     vendor: 'ByteDance',
     icon: {url: bytedanceIcon},
+    // BytePlus documents 30 MB, at most 6000×6000 px and edges longer than 14 px per input image for Seedream 4.0 to 5.5.
+    inputs: {
+      maxPixels: 36_000_000,
+      minEdge: 15,
+    },
   },
   {
     pattern: '{,*/}muse-*',

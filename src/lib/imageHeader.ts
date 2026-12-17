@@ -1,0 +1,131 @@
+/** what the first bytes of an encoded image tell about it, without decoding it */
+export type ImageHeader = {
+  /** whether it has several frames, like an animated PNG or WebP */
+  animated: boolean
+  /** the format by its file signature, for the formats image endpoints take; neither the type of a blob nor its file name can be trusted for this */
+  mediaType?: 'image/jpeg' | 'image/png' | 'image/webp'
+  /** the EXIF orientation of a JPEG from 1 to 8; 1, the default, stands for an upright image */
+  orientation: number
+}
+
+const pngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+const jpegSignature = [0xFF, 0xD8, 0xFF]
+/** RIFF, the size, WEBP and the first chunk with its size and the VP8X flags */
+const webpHeaderLength = 21
+/** the VP8X flag that a WebP image is animated */
+const webpAnimationFlag = 0x02
+const exifOrientationTag = 0x01_12
+const readBytes = async (blob: Blob, start: number, length: number) => blob.slice(start, start + length).bytes()
+const readType = (bytes: Uint8Array, start: number) => String.fromCodePoint(...bytes.subarray(start, start + 4))
+const startsWith = (bytes: Uint8Array, signature: ReadonlyArray<number>) => signature.every((byte, index) => bytes[index] === byte)
+
+export async function readImageHeader(blob: Blob): Promise<ImageHeader> {
+  const head = await readBytes(blob, 0, webpHeaderLength)
+  if (startsWith(head, pngSignature)) {
+    return {
+      mediaType: 'image/png',
+      animated: await isAnimatedPng(blob),
+      orientation: 1,
+    }
+  }
+  if (startsWith(head, jpegSignature)) {
+    return {
+      mediaType: 'image/jpeg',
+      animated: false,
+      orientation: await readJpegOrientation(blob),
+    }
+  }
+  if (head.length === webpHeaderLength && readType(head, 0) === 'RIFF' && readType(head, 8) === 'WEBP') {
+    return {
+      mediaType: 'image/webp',
+      animated: readType(head, 12) === 'VP8X' && (head[20] & webpAnimationFlag) !== 0,
+      orientation: 1,
+    }
+  }
+  return {
+    animated: false,
+    orientation: 1,
+  }
+}
+
+/** An animated PNG announces itself with an acTL chunk, which has to come before the image data. */
+async function isAnimatedPng(blob: Blob) {
+  let offset = pngSignature.length
+  while (offset + 8 <= blob.size) {
+    const chunk = await readBytes(blob, offset, 8)
+    const type = readType(chunk, 4)
+    if (type === 'acTL') {
+      return true
+    }
+    if (type === 'IDAT') {
+      return false
+    }
+    const view = new DataView(chunk.buffer, chunk.byteOffset)
+    offset += 12 + view.getUint32(0)
+  }
+  return false
+}
+/** The orientation is a tag in the EXIF data of an APP1 segment, and every segment comes before the image data. */
+async function readJpegOrientation(blob: Blob) {
+  let offset = 2
+  while (offset + 4 <= blob.size) {
+    const marker = await readBytes(blob, offset, 4)
+    if (marker[0] !== 0xFF) {
+      return 1
+    }
+    const type = marker[1]
+    // Any number of fill bytes may precede a marker.
+    if (type === 0xFF) {
+      offset++
+      continue
+    }
+    // The image data starts or the image ends.
+    if (type === 0xDA || type === 0xD9) {
+      return 1
+    }
+    // TEM and the restart markers stand alone, without a length.
+    if (type === 0x01 || type >= 0xD0 && type <= 0xD7) {
+      offset += 2
+      continue
+    }
+    const length = marker[2] << 8 | marker[3]
+    if (type === 0xE1) {
+      const segment = await readBytes(blob, offset + 4, length - 2)
+      if (readType(segment, 0) === 'Exif' && segment[4] === 0 && segment[5] === 0) {
+        return readTiffOrientation(segment.subarray(6))
+      }
+    }
+    offset += 2 + length
+  }
+  return 1
+}
+/** EXIF data is a TIFF structure; the orientation is a SHORT in its first directory. */
+function readTiffOrientation(tiff: Uint8Array) {
+  if (tiff.length < 8) {
+    return 1
+  }
+  const littleEndian = tiff[0] === 0x49 && tiff[1] === 0x49
+  if (!littleEndian && !(tiff[0] === 0x4D && tiff[1] === 0x4D)) {
+    return 1
+  }
+  const view = new DataView(tiff.buffer, tiff.byteOffset, tiff.byteLength)
+  if (view.getUint16(2, littleEndian) !== 42) {
+    return 1
+  }
+  const directory = view.getUint32(4, littleEndian)
+  if (directory + 2 > tiff.length) {
+    return 1
+  }
+  const count = view.getUint16(directory, littleEndian)
+  for (let index = 0; index < count; index++) {
+    const entry = directory + 2 + index * 12
+    if (entry + 12 > tiff.length) {
+      return 1
+    }
+    if (view.getUint16(entry, littleEndian) === exifOrientationTag) {
+      const orientation = view.getUint16(entry + 8, littleEndian)
+      return orientation >= 1 && orientation <= 8 ? orientation : 1
+    }
+  }
+  return 1
+}

@@ -1,5 +1,8 @@
 import type {RatioString} from '#src/lib/ratio.ts'
+import type {InputImageLimits} from '../inputLimits.ts'
 import type {ModelIcon} from '../modelTraits.ts'
+
+import {defaultInputLimits} from '../inputLimits.ts'
 
 export type GenerationSettings = {
   quality?: string
@@ -34,6 +37,10 @@ export abstract class ImageModel {
   }
   get defaultResolution() {
     return this.resolutions.reduce((best, tier) => (resolutionSize(tier) >= resolutionSize(best) ? tier : best), '')
+  }
+  /** what the model accepts as input images; images beyond these limits are recoded before they are sent */
+  get inputLimits(): InputImageLimits {
+    return defaultInputLimits
   }
   /** the model slug without its vendor prefix */
   get shortId() {

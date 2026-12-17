@@ -2410,11 +2410,11 @@ try {
     assert.equal(keyed.sent.find(item => item.path === '/api/v1/images')?.authorization, `Bearer ${testKey}`)
     assert.equal(requests.length, requestsBefore, 'Nothing goes to OpenRouter itself while another host is set')
   })
-  await check('Large 4K answers land without recoding', async () => {
+  await check('Large 4K answers land, and input images a model cannot take as they are are recoded within its limits', async () => {
     // 4096×4096 px take 67 mb as an uncompressed PNG, beyond both the former 40 mb decoding limit and, in base64, the former 64 mb answer limit. Such an answer is too large for request interception, so a local OpenRouter stand-in serves it.
     const large = createUncompressedPng(4096, 4096)
     assert.ok(large.length > 64_000_000)
-    const answer = output(large)
+    let answer = output(large)
     const received: Array<ImageRequest> = []
     const host = Bun.serve({
       port: 0,
@@ -2466,6 +2466,88 @@ try {
       })
       assert.deepEqual(landed.errors, [])
       assert.deepEqual([landed.width, landed.height, landed.size], [4096, 4096, large.length], 'The answer keeps its very bytes')
+      answer = output()
+      const rotated = await Bun.file('test/fixtures/rotated.jpg').bytes()
+      const coerced = await target.evaluate(async (rotatedBase64: string) => {
+        const h = globalThis.artboarding!
+        const describe = async (blob: Blob) => {
+          const bitmap = await createImageBitmap(blob)
+          const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+          const drawing = canvas.getContext('2d')!
+          drawing.drawImage(bitmap, 0, 0)
+          const pixel = (x: number, y: number) => [...drawing.getImageData(x, y, 1, 1).data]
+          return {
+            type: blob.type,
+            size: blob.size,
+            width: bitmap.width,
+            height: bitmap.height,
+            top: pixel(0, 0),
+            bottom: pixel(0, bitmap.height - 1),
+          }
+        }
+        const draw = async (width: number, height: number, noisy = false) => {
+          const canvas = new OffscreenCanvas(width, height)
+          const drawing = canvas.getContext('2d')!
+          const image = drawing.createImageData(width, height)
+          if (noisy) {
+            // getRandomValues fills at most 65,536 bytes at once.
+            for (let offset = 0; offset < image.data.length; offset += 65_536) {
+              crypto.getRandomValues(image.data.subarray(offset, offset + 65_536))
+            }
+          }
+          for (let offset = 3; offset < image.data.length; offset += 4) {
+            image.data[offset] = 255
+          }
+          drawing.putImageData(image, 0, 0)
+          return h.assets.add(await canvas.convertToBlob({type: 'image/png'}))
+        }
+        const upright = await h.assets.add(new Blob([Uint8Array.fromBase64(rotatedBase64)], {type: 'image/jpeg'}))
+        const noise = await draw(1024, 768, true)
+        const small = await draw(100, 50)
+        const [rotatedSent, smallKept] = await h.encodeUpstreamImages([upright, small], h.defaultInputLimits)
+        const [noiseSent] = await h.encodeUpstreamImages([noise], {
+          ...h.defaultInputLimits,
+          totalBytes: 400_000,
+        })
+        const [smallEnlarged] = await h.encodeUpstreamImages([small], {
+          ...h.defaultInputLimits,
+          minEdge: 256,
+        })
+        // A reference to the rotated JPEG reaches the model upright, while the collection keeps the original.
+        const [ingredient] = await h.actions.addIngredients([new File([Uint8Array.fromBase64(rotatedBase64)], 'Rotated.jpg', {type: 'image/jpeg'})])
+        h.editorStore.set({prompt: `Paint ![${ingredient.index}] as a mural`})
+        await h.generate()
+        return {
+          upright: [upright.width, upright.height],
+          rotated: await describe(rotatedSent),
+          smallKept: smallKept === small.blob,
+          noise: {
+            source: noise.blob.size,
+            ...await describe(noiseSent),
+          },
+          enlarged: await describe(smallEnlarged),
+          errors: h.editorStore.state.jobs.map(job => job.error ?? job.status),
+          evidence: h.projectStore.state.layers.at(-1)?.evidence?.referenceAssetIds,
+          ingredientAsset: ingredient.assetId,
+          ingredientType: h.assets.get(ingredient.assetId)?.blob.type,
+        }
+      }, rotated.toBase64())
+      // The JPEG is stored 4×2 px with red on the left; turned upright, red is on top.
+      assert.deepEqual(coerced.upright, [2, 4])
+      assert.deepEqual([coerced.rotated.type, coerced.rotated.width, coerced.rotated.height], ['image/webp', 2, 4])
+      assert.ok(coerced.rotated.top[0] > coerced.rotated.top[2] && coerced.rotated.bottom[2] > coerced.rotated.bottom[0], 'The recoded image is upright')
+      assert.equal(coerced.smallKept, true, 'An image the model takes keeps its very bytes')
+      assert.ok(coerced.noise.source > 400_000)
+      assert.equal(coerced.noise.type, 'image/webp')
+      assert.ok(coerced.noise.size <= 400_000, 'A recoded image fits its share of the request')
+      assert.ok(coerced.noise.width < 1024 && Math.abs(coerced.noise.width / coerced.noise.height - 4 / 3) < 0.01, 'It only shrinks as far as needed, keeping its shape')
+      assert.deepEqual([coerced.enlarged.type, coerced.enlarged.width, coerced.enlarged.height], ['image/webp', 512, 256])
+      assert.deepEqual(coerced.errors, [])
+      assert.equal(coerced.ingredientType, 'image/jpeg', 'The collection keeps the original JPEG')
+      assert.deepEqual(coerced.evidence, [coerced.ingredientAsset], 'The capture names the collection image, not its recoded copy')
+      // The canvas inside the frame comes first, the reference second.
+      const sent = received.at(-1)!.input_references.map(item => item.image_url.url.slice(0, 23))
+      assert.deepEqual(sent, ['data:image/webp;base64,', 'data:image/webp;base64,'], 'The model receives the lossless canvas capture and the upright recoding')
     } finally {
       await host.stop(true)
     }

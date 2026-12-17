@@ -1,4 +1,5 @@
 import type {RatioString} from '../ratio.ts'
+import type {InputImageLimits} from './inputLimits.ts'
 import type {ModelIcon, ModelTraits} from './modelTraits.ts'
 
 import queryParameters, {customModelIds} from '#src/queryParameters.ts'
@@ -8,11 +9,16 @@ import {isRatioString} from '../ratio.ts'
 import {Store} from '../store/index.ts'
 import {ImageModel} from './base/ImageModel.ts'
 import snapshot from './catalog.json'
+import {defaultInputLimits, mergeInputLimits} from './inputLimits.ts'
 import {findModelTraits} from './modelTraits.ts'
 
 export type Capability = {
   max: number
+  /** for input_references: the most pixels a single image may have */
+  max_pixels?: number
   min: number
+  /** for input_references: the fewest pixels the shorter edge of an image may have */
+  min_edge?: number
   type: 'range'
 } | {type: 'boolean'} | {
   type: 'enum'
@@ -34,6 +40,7 @@ const titles: Record<string, string> = {
   'bytedance-seed/seedream-5-0-lite': 'Seedream Lite',
   'bytedance-seed/seedream-5-0-pro': 'Seedream Pro',
 }
+const isPositive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0
 
 /** Treat discovery data as untrusted. Absence in this catalog is not a claim about account access. */
 export function parseImageCatalog(value: unknown): Array<ImageCatalogEntry> {
@@ -60,6 +67,8 @@ export function parseImageCatalog(value: unknown): Array<ImageCatalogEntry> {
           type: 'range',
           min: cap.min,
           max: cap.max,
+          ...isPositive(cap.max_pixels) ? {max_pixels: cap.max_pixels} : {},
+          ...isPositive(cap.min_edge) ? {min_edge: cap.min_edge} : {},
         }
       } else if (cap.type === 'boolean') {
         supported_parameters[key] = {type: 'boolean'}
@@ -106,6 +115,14 @@ class CatalogImageModel extends ImageModel {
   get icon(): ModelIcon | undefined {
     return getTraits(this)?.icon
   }
+  /** Where discovery declares limits for single images, they win over the documented ones from the traits. */
+  override get inputLimits(): InputImageLimits {
+    const cap = catalog.get(this.id)?.supported_parameters.input_references
+    return mergeInputLimits(defaultInputLimits, getTraits(this)?.inputs, cap?.type === 'range' ? {
+      maxPixels: cap.max_pixels,
+      minEdge: cap.min_edge,
+    } : undefined)
+  }
   get maxReferences(): number {
     const cap = catalog.get(this.id)?.supported_parameters.input_references
     return getEndpointTraits(this)?.maxReferences ?? (cap?.type === 'range' ? Math.max(0, Math.floor(cap.max)) : 0)
@@ -141,6 +158,9 @@ class CustomImageModel extends ImageModel {
   }
   get icon(): ModelIcon | undefined {
     return getTraits(this)?.icon
+  }
+  override get inputLimits(): InputImageLimits {
+    return this.base?.inputLimits ?? mergeInputLimits(defaultInputLimits, getTraits(this)?.inputs)
   }
   get maxReferences(): number {
     return getEndpointTraits(this)?.maxReferences ?? this.base?.maxReferences ?? 16
@@ -227,3 +247,7 @@ export async function refreshImageCatalog() {
 export type {GenerationSettings} from './base/ImageModel.ts'
 
 export {ImageModel} from './base/ImageModel.ts'
+
+export type {InputImageLimits} from './inputLimits.ts'
+
+export {defaultInputLimits} from './inputLimits.ts'

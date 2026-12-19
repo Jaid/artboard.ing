@@ -251,6 +251,24 @@ export const getPlacementRect = (size: {
   }, fitted)
 }
 
+/** Stores an imported image with its collection entry, which is not committed yet. Nothing is returned once the workspace was replaced meanwhile. */
+const prepareImport = async (file: File, epoch: number) => {
+  const {blob, decoded} = await normalizeImage(file)
+  if (epoch !== workspaceEpoch) {
+    decoded.bitmap.close()
+    return
+  }
+  const asset = await assets.add(blob, decoded)
+  const ingredient = await createIngredient(asset, stripExtension(file.name || 'Pasted image'), 'import')
+  if (epoch !== workspaceEpoch) {
+    return
+  }
+  return {
+    asset,
+    ingredient,
+  }
+}
+
 /** Adds dropped or pasted images as canvas layers. Each one also becomes a numbered collection item. */
 export const importLayers = async (files: ReadonlyArray<File>, worldPoint?: Point) => {
   const epoch = workspaceEpoch
@@ -261,17 +279,11 @@ export const importLayers = async (files: ReadonlyArray<File>, worldPoint?: Poin
   let offset = 0
   for (const file of images) {
     try {
-      const {blob, decoded} = await normalizeImage(file)
-      if (epoch !== workspaceEpoch) {
-        decoded.bitmap.close()
+      const prepared = await prepareImport(file, epoch)
+      if (!prepared) {
         return
       }
-      const asset = await assets.add(blob, decoded)
-      const name = stripExtension(file.name || 'Pasted image')
-      const ingredient = await createIngredient(asset, name, 'import')
-      if (epoch !== workspaceEpoch) {
-        return
-      }
+      const {asset, ingredient} = prepared
       const isFirst = projectStore.state.layers.length === 0
       const rect = getPlacementRect(asset, isFirst ? undefined : worldPoint, isFirst ? 0 : offset)
       if (!isFirst) {
@@ -281,7 +293,7 @@ export const importLayers = async (files: ReadonlyArray<File>, worldPoint?: Poin
         ...defaultImportedMask,
         id: createId(),
         kind: 'import',
-        name,
+        name: ingredient.name,
         assetId: asset.id,
         rect,
         visible: true,
@@ -342,18 +354,12 @@ export const addIngredients = async (files: ReadonlyArray<File>) => {
   const added: Array<Ingredient> = []
   for (const file of images) {
     try {
-      const {blob, decoded} = await normalizeImage(file)
-      if (epoch !== workspaceEpoch) {
-        decoded.bitmap.close()
+      const prepared = await prepareImport(file, epoch)
+      if (!prepared) {
         return []
       }
-      const asset = await assets.add(blob, decoded)
-      const ingredient = await createIngredient(asset, stripExtension(file.name || 'Pasted image'), 'import')
-      if (epoch !== workspaceEpoch) {
-        return []
-      }
-      projectStore.commit(document => withIngredient(document, ingredient))
-      added.push(ingredient)
+      projectStore.commit(document => withIngredient(document, prepared.ingredient))
+      added.push(prepared.ingredient)
     } catch (error) {
       notify('error', `Could not add ${file.name || 'image'}: ${getErrorMessage(error)}`)
     }

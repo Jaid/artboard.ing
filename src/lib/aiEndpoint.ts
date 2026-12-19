@@ -38,27 +38,29 @@ const assertOk = async (response: Response, title: string) => {
     throw new Error(`${title} failed (HTTP ${response.status})${text ? `: ${text.slice(0, errorBodyMaxCharacters)}` : '.'} No layer was added.`)
   }
 }
-const toDataUrl = (file: ImageModelV4File) => {
+/** Requests only carry embedded images, so nothing is ever fetched from an input URL. */
+const getEmbeddedFile = (file: ImageModelV4File) => {
   if (file.type === 'url') {
-    return file.url
+    throw new Error('Input images must be embedded.')
   }
-  return `data:${file.mediaType};base64,${typeof file.data === 'string' ? file.data : file.data.toBase64()}`
+  return file
 }
-const toBlob = async (file: ImageModelV4File, signal?: AbortSignal) => {
-  if (file.type === 'url') {
-    const response = await fetch(file.url, {signal})
-    return response.blob()
-  }
-  const bytes = typeof file.data === 'string' ? Uint8Array.fromBase64(file.data) : file.data
-  return new Blob([bytes as Uint8Array<ArrayBuffer>], {type: file.mediaType})
+const toDataUrl = (file: ImageModelV4File) => {
+  const {data, mediaType} = getEmbeddedFile(file)
+  return `data:${mediaType};base64,${typeof data === 'string' ? data : data.toBase64()}`
+}
+const toBlob = (file: ImageModelV4File) => {
+  const {data, mediaType} = getEmbeddedFile(file)
+  const bytes = typeof data === 'string' ? Uint8Array.fromBase64(data) : data
+  return new Blob([bytes as Uint8Array<ArrayBuffer>], {type: mediaType})
 }
 const downloadImage = async (url: string, baseUrl: string, title: string, signal?: AbortSignal) => {
   const response = await fetch(new URL(url, `${baseUrl}/`), {signal})
   await assertOk(response, `${title} download`)
   return new Uint8Array(await response.arrayBuffer())
 }
-const createResult = (modelId: string, image: Uint8Array | string, revisedPrompt?: string): ImageModelV4Result => ({
-  images: typeof image === 'string' ? [image] : [image],
+const createResult = (modelId: string, images: ImageModelV4Result['images'], revisedPrompt?: string): ImageModelV4Result => ({
+  images,
   warnings: [],
   providerMetadata: {
     [aiEndpointProvider]: {
@@ -123,7 +125,7 @@ const createImagesEndpointModel = ({baseUrl, headers, hook = passThrough, modelI
         form.set(key, String(value))
       }
       for (const [index, file] of files.entries()) {
-        const blob = await toBlob(file, abortSignal)
+        const blob = toBlob(file)
         form.append('image', blob, `image-${index}.${blob.type.split('/')[1] ?? 'png'}`)
       }
       response = await fetch(`${baseUrl}/images/edits`, {
@@ -145,16 +147,16 @@ const createImagesEndpointModel = ({baseUrl, headers, hook = passThrough, modelI
     }
     await assertOk(response, title)
     if (response.headers.get('content-type')?.toLowerCase().startsWith('image/')) {
-      return createResult(modelId, new Uint8Array(await response.arrayBuffer()))
+      return createResult(modelId, [new Uint8Array(await response.arrayBuffer())])
     }
     const json = await response.json() as ImageEndpointResponse
     const image = json.data?.[0]
     const revisedPrompt = typeof image?.revised_prompt === 'string' ? image.revised_prompt : undefined
     if (typeof image?.b64_json === 'string' && image.b64_json.length > 0) {
-      return createResult(modelId, image.b64_json, revisedPrompt)
+      return createResult(modelId, [image.b64_json], revisedPrompt)
     }
     if (typeof image?.url === 'string' && image.url.length > 0) {
-      return createResult(modelId, await downloadImage(image.url, baseUrl, title, abortSignal), revisedPrompt)
+      return createResult(modelId, [await downloadImage(image.url, baseUrl, title, abortSignal)], revisedPrompt)
     }
     throw new Error(`${title} returned no image. No layer was added.`)
   },
@@ -202,9 +204,9 @@ const createChatImageModel = ({baseUrl, headers, hook = passThrough, modelId}: E
     }
     const match = /^data:[^,]*;base64,(.+)$/su.exec(imageUrl)
     if (match) {
-      return createResult(modelId, match[1])
+      return createResult(modelId, [match[1]])
     }
-    return createResult(modelId, await downloadImage(imageUrl, baseUrl, title, abortSignal))
+    return createResult(modelId, [await downloadImage(imageUrl, baseUrl, title, abortSignal)])
   },
 })
 

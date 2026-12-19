@@ -422,6 +422,7 @@ async function prepareInputs(task: GenerationTask, releases: Array<() => void>):
     request,
   }
 }
+const describeNothingAdded = (job: Job) => (job.target === 'canvas' ? 'No layer was added.' : 'No collection item was added.')
 /** A job that ended without a result is marked as failed, unless it was canceled or belongs to a replaced workspace, which drops it silently. */
 function failJob(task: GenerationTask, job: Job, signal: AbortSignal, error: unknown) {
   if (task.epoch !== getWorkspaceEpoch() || job.controller.signal.aborted) {
@@ -431,13 +432,12 @@ function failJob(task: GenerationTask, job: Job, signal: AbortSignal, error: unk
     }))
     return
   }
-  const nothingAdded = job.target === 'canvas' ? 'No layer was added.' : 'No collection item was added.'
   editorStore.set(state => ({
     ...state,
     jobs: state.jobs.map(item => (item.id === job.id ? {
       ...item,
       status: 'failed' as const,
-      error: signal.aborted ? `Generation timed out. ${nothingAdded}` : getErrorMessage(error),
+      error: signal.aborted ? `Generation timed out. ${describeNothingAdded(job)}` : getErrorMessage(error),
     } : item)),
   }))
 }
@@ -446,7 +446,6 @@ async function runShot(task: GenerationTask, inputs: PreparedInputs, job: Job, s
   const {model, epoch} = task
   // A canvas result is fitted into its frame, while a collection item simply is what the provider returns.
   const requestedAspect = job.target === 'canvas' ? job.rect.width / job.rect.height : parseRatio(job.ratio)
-  const nothingAdded = job.target === 'canvas' ? 'No layer was added.' : 'No collection item was added.'
   const releases: Array<() => void> = []
   let cost: number | undefined
   const current = () => epoch === getWorkspaceEpoch() && !job.controller.signal.aborted
@@ -483,7 +482,7 @@ async function runShot(task: GenerationTask, inputs: PreparedInputs, job: Job, s
       })
       if (!response.ok) {
         await response.body?.cancel()
-        throw new Error(`Image API request failed (HTTP ${response.status}). Check your key, credit balance and selected model. ${nothingAdded}`)
+        throw new Error(`Image API request failed (HTTP ${response.status}). Check your key, credit balance and selected model. ${describeNothingAdded(job)}`)
       }
       const result = readImageResult(await readBoundedBody(response, maxImageResponseBytes, signal))
       cost = result.cost

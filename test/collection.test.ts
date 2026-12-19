@@ -43,26 +43,26 @@ describe('collection dialog steps', () => {
   })
 })
 describe('collection thumbnails', () => {
-  test('moderate aspects keep the whole image', () => {
-    expect(getThumbnailFit(300, 200)).toEqual({aspect: 1.5})
-    expect(getThumbnailFit(200, 300)).toEqual({aspect: 2 / 3})
-    expect(getThumbnailFit(400, 200)).toEqual({aspect: 2})
+  test('aspects within the limits keep the whole image', () => {
+    expect(getThumbnailFit(1000, 1000)).toEqual({aspect: 1})
+    expect(getThumbnailFit(maxThumbnailAspect * 1000, 1000)).toEqual({aspect: maxThumbnailAspect})
+    expect(getThumbnailFit(1000, 1000 / minThumbnailAspect)).toEqual({aspect: minThumbnailAspect})
   })
-  test('very tall images are cropped to 2:3 with top and bottom marked', () => {
-    expect(getThumbnailFit(48, 192)).toEqual({
+  test('images taller than the narrowest tile are cropped with top and bottom marked', () => {
+    expect(getThumbnailFit(1000, 2000 / minThumbnailAspect)).toEqual({
       aspect: minThumbnailAspect,
       crop: 'vertical',
     })
   })
-  test('very wide images are cropped to 2:1 with left and right marked', () => {
-    expect(getThumbnailFit(1000, 200)).toEqual({
+  test('images wider than the widest tile are cropped with left and right marked', () => {
+    expect(getThumbnailFit(maxThumbnailAspect * 2000, 1000)).toEqual({
       aspect: maxThumbnailAspect,
       crop: 'horizontal',
     })
   })
   test('rounding noise just past a limit is not flagged as a crop', () => {
-    expect(getThumbnailFit(2010, 1000)).toEqual({aspect: maxThumbnailAspect})
-    expect(getThumbnailFit(1000, 1505)).toEqual({aspect: minThumbnailAspect})
+    expect(getThumbnailFit(maxThumbnailAspect * 1002, 1000)).toEqual({aspect: maxThumbnailAspect})
+    expect(getThumbnailFit(1000, 1002 / minThumbnailAspect)).toEqual({aspect: minThumbnailAspect})
   })
   test('unknown dimensions fall back to a square', () => {
     expect(getThumbnailFit(0, 0)).toEqual({aspect: 1})

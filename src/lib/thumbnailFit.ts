@@ -1,6 +1,6 @@
-/** narrowest collection thumbnail (width ÷ height); taller images are cropped to 2:3 */
+/** narrowest collection thumbnail as width ÷ height; taller images are cropped to it */
 export const minThumbnailAspect = 2 / 3
-/** widest collection thumbnail (width ÷ height); wider images are cropped to 2:1 */
+/** widest collection thumbnail as width ÷ height; wider images are cropped to it */
 export const maxThumbnailAspect = 2
 /** relative overshoot below which a crop is too small to be worth flagging */
 const cropTolerance = 0.01
@@ -11,7 +11,7 @@ export type ThumbnailFit = {
   crop?: 'horizontal' | 'vertical'
 }
 
-/** Collection tiles share one height, so only the width follows the image – clamped between 2:3 and 2:1. */
+/** Collection tiles share one height, so only the width follows the image, within the thumbnail limits. */
 export const getThumbnailFit = (width: number, height: number): ThumbnailFit => {
   if (!(width > 0 && height > 0)) {
     return {aspect: 1}

@@ -2474,7 +2474,7 @@ try {
     const target = await context.newPage()
     await wire(target)
     const nano = 'google/gemini-nano-banana-3'
-    const sunburst = 'gpt-image-2.6-sunburst'
+    const sunburst = 'openai/gpt-image-2.6-sunburst'
     const muse = 'muse-image-2.0'
     const url = `${appOrigin}/?debug=true&ai_endpoint=https://example.invalid&models=${nano},${sunburst},${muse}`
     const selectModel = (id: string) => target.select('[data-testid="model-select"]', id)

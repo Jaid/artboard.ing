@@ -32,10 +32,8 @@ export type ImageCatalogEntry = {
 export const requestedModelIds: ReadonlyArray<string> = snapshot.data.map(row => row.id)
 const titles: Record<string, string> = {
   'google/gemini-3.1-flash-lite-image': 'Gemini Flash Lite',
-  'google/gemini-nano-banana-3': 'Nano Banana 3',
-  'openai/gpt-image-2.5-sunburst': 'GPT Image Sunburst',
-  'black-forest-labs/flux-3-image': 'Flux 3',
-  'x-ai/grok-imagine-image-2.0': 'Grok Imagine',
+  'black-forest-labs/flux-3-1-image': 'Flux 3.1',
+  'bytedance-seed/seedream-5-5': 'Seedream 5.5',
   'bytedance-seed/seedream-5-0-flash': 'Seedream Flash',
   'bytedance-seed/seedream-5-0-lite': 'Seedream Lite',
   'bytedance-seed/seedream-5-0-pro': 'Seedream Pro',

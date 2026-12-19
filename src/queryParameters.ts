@@ -119,7 +119,7 @@ export const modelOverrides = {
 }
 
 /**
- * model IDs from every model_id parameter, in URL order, like “?model_id=grok-imagine-image-2.0&model_id=gpt-image-2.5-sunburst”
+ * model IDs from every model_id parameter, in URL order, like “?model_id=grok-imagine-image-2.0&model_id=gpt-image-2.6-sunburst”
  *
  * Each one is added to the model picker; the first is selected unless a saved selection is one of them. Meant for models that ai_endpoint serves but the catalog lacks.
  */

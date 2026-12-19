@@ -194,15 +194,15 @@ describe('models', () => {
   })
   test('models resolve with or without vendor prefix', () => {
     expect(findModel('gemini-nano-banana-3')?.id).toBe('google/gemini-nano-banana-3')
-    expect(findModel('gpt-image-2.5-sunburst')?.id).toBe('openai/gpt-image-2.5-sunburst')
+    expect(findModel('gpt-image-2.6-sunburst')?.id).toBe('openai/gpt-image-2.6-sunburst')
     expect(findModel('nope')).toBeUndefined()
     expect(getModel('nope')).toBe(defaultModel)
   })
   test('a models list limits the picker to its models in its order', () => {
     expect(pickListedModels(models, [])).toBe(models)
     expect(pickListedModels(models, ['x-ai/grok-imagine-image-2.0', 'gemini-nano-banana-3', 'nope', 'grok-imagine-image-2.0']).map(model => model.id)).toEqual(['x-ai/grok-imagine-image-2.0', 'google/gemini-nano-banana-3'])
-    const pinned = getModel('openai/gpt-image-2.5-sunburst')
-    expect(pickListedModels(models, ['gemini-nano-banana-3', 'gpt-image-2.5-sunburst'], [pinned]).map(model => model.id)).toEqual(['openai/gpt-image-2.5-sunburst', 'google/gemini-nano-banana-3'])
+    const pinned = getModel('openai/gpt-image-2.6-sunburst')
+    expect(pickListedModels(models, ['gemini-nano-banana-3', 'gpt-image-2.6-sunburst'], [pinned]).map(model => model.id)).toEqual(['openai/gpt-image-2.6-sunburst', 'google/gemini-nano-banana-3'])
   })
   test('any model ID can be described, offered or not', () => {
     expect(describeModel('google/gemini-nano-banana-3').title).toBe('Nano Banana 3')
@@ -231,11 +231,14 @@ describe('models', () => {
       resolution: '8K',
       background: 'opaque',
     })
-    expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({})).toEqual({
+    expect(getModel('openai/gpt-image-2.6-sunburst').getRequestOptions({})).toEqual({
       quality: 'max',
       background: 'opaque',
     })
-    expect(getModel('black-forest-labs/flux-3-image').getRequestOptions({})).toEqual({resolution: '4K'})
+    expect(getModel('black-forest-labs/flux-3-1-image').getRequestOptions({})).toEqual({
+      resolution: '4K',
+      quality: 'high',
+    })
     expect(getModel('bytedance-seed/seedream-5-0-lite').getRequestOptions({})).toEqual({resolution: '4K'})
     expect(getModel('google/gemini-3.1-flash-lite-image').getRequestOptions({})).toEqual({resolution: '1K'})
   })
@@ -247,8 +250,8 @@ describe('models', () => {
       resolution: '2K',
       quality: 'medium',
     })
-    expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({quality: 'high'}).quality).toBe('high')
-    expect(getModel('openai/gpt-image-2.5-sunburst').getRequestOptions({quality: 'auto'}).quality).toBe('auto')
+    expect(getModel('openai/gpt-image-2.6-sunburst').getRequestOptions({quality: 'high'}).quality).toBe('high')
+    expect(getModel('openai/gpt-image-2.6-sunburst').getRequestOptions({quality: 'auto'}).quality).toBe('auto')
   })
   test('models whose OpenRouter capabilities list background modes offer them', () => {
     const nanoBanana = getModel('google/gemini-nano-banana-3')
@@ -270,7 +273,7 @@ describe('models', () => {
       maxPixels: 36_000_000,
       minEdge: 15,
     })
-    expect(getModel('black-forest-labs/flux-3-image').inputLimits).toEqual({
+    expect(getModel('black-forest-labs/flux-3-1-image').inputLimits).toEqual({
       ...defaultInputLimits,
       maxPixels: 16_777_216,
       minEdge: 256,
@@ -278,7 +281,7 @@ describe('models', () => {
   })
   test('discovery declares the input image limits of a model, ignoring unusable ones', () => {
     const [entry] = parseImageCatalog({data: [{
-      ...catalog.data.find(row => row.id === 'black-forest-labs/flux-3-image'),
+      ...catalog.data.find(row => row.id === 'black-forest-labs/flux-3-1-image'),
       supported_parameters: {
         aspect_ratio: {
           type: 'enum',
@@ -363,8 +366,8 @@ describe('Image API requests', () => {
     expect(() => validateImageRequest({
       ...request,
       model: 'x-ai/grok-imagine-image-2.0',
-      input_references: Array.from({length: 4}, () => request.input_references[0]),
-    })).toThrow('at most 3')
+      input_references: Array.from({length: 6}, () => request.input_references[0]),
+    })).toThrow('at most 5')
   })
   test('unsupported model, ratio, resolution, quality and background fail explicitly', () => {
     for (const change of [{model: 'unknown'}, {aspect_ratio: '0:1'}, {resolution: '8K'}, {quality: 'imaginary'}, {background: 'imaginary'}]) {

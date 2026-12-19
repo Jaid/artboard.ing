@@ -74,7 +74,7 @@ const queryParameters = readPermalink(typeof location === 'undefined' ? '' : loc
     feather: 0,
     /** default mask area for new generated layers, 0–1 or 0–100 */
     area: 1,
-    /** feather algorithm: “smooth” (default; crease-free contours that also hide where the artwork below ends) or “distance” (the original signed-distance ramp) */
+    /** feather algorithm: “smooth” (default; crease-free contours that also hide where the artwork below ends) or “distance” (smoothstep over the signed distance to the mask edge, creased at sharp corners) */
     feather_method: defaultFeatherMethodId,
     /** base URL for an OpenAI-compatible endpoint like “http://127.0.0.1:8317/v1” (CLIProxyAPI); when set, generations go there through the AI SDK instead of OpenRouter */
     ai_endpoint: '',

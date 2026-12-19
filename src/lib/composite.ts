@@ -98,8 +98,7 @@ export function renderRegion(options: RenderRegionOptions): RenderedRegion {
       continue
     }
     if (layer.feather > 0) {
-      // Reduction = existing coverage × (1 − feather). An exposed outer edge has no
-      // existing coverage and therefore stays sharp. Never mask the accumulated scene.
+      // Reduction = existing coverage × (1 − feather). An exposed outer edge has no existing coverage and therefore stays sharp. Never mask the accumulated scene.
       const reduction = createCanvas(canvas.width, canvas.height)
       const reduce = getContext(reduction)
       if (layer.featherAllEdges) {

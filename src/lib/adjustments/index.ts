@@ -34,7 +34,7 @@ const release = (key: string) => {
 
 /**
  * Returns the source with the layer’s adjustments applied, at the source resolution.
- * Neutral adjustments return the source itself, so unadjusted layers render exactly as before.
+ * Neutral adjustments return the source itself, so unadjusted layers render pixel-identically.
  */
 export const getAdjustedImage = (source: AdjustableSource, sourceKey: string, adjustments?: Adjustments): AdjustableSource => {
   if (isNeutral(adjustments)) {

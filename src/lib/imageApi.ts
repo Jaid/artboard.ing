@@ -33,7 +33,7 @@ const isJsonWhitespace = (byte: number | undefined) => jsonWhitespace.has(byte)
 /** Builds the Image API request from its allowlisted fields only, failing before dispatch on anything the model does not support. Input images must be embedded; remote URLs are never sent. */
 export function validateImageRequest(value: unknown): ImageRequest {
   if (!isRecord(value) || typeof value.model !== 'string' || typeof value.prompt !== 'string' || !value.prompt.trim() || value.prompt.length > 100_000) {
-    throw new Error('A supported model and a nonempty prompt of at most 100,000 characters are required.')
+    throw new Error('A supported model and a nonempty prompt of at most 100 000 characters are required.')
   }
   const model = findModel(value.model)
   if (!model) {

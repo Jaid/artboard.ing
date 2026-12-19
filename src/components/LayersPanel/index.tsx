@@ -91,7 +91,7 @@ function OpacitySlider({layer}: {layer: Layer}) {
   const set = (next: number) => updateLayer(layer.id, {opacity: next}, {coalesceKey: `opacity:${layer.id}`})
   return <label className={css.slider} title='Double-click to reset'><span>Opacity</span><input aria-label={`Opacity of ${layer.name}`} data-testid='opacity' max={100} min={0} step={1} type='range' value={Math.round(value * 100)} onChange={event => set(Number(event.currentTarget.value) / 100)} onDoubleClick={() => set(1)} /><output>{Math.round(value * 100)}%</output></label>
 }
-/** “generation ‹ 2/3 ›”: the triangles cycle through the shots of a generation, the count opens them in the collection dialog */
+/** “◂ 2/3 ▸” after the model title: the triangles cycle through the shots of a generation, the count opens them in the collection dialog */
 function RevisionSelector({layer, highlighted}: {
   highlighted: boolean
   layer: Layer

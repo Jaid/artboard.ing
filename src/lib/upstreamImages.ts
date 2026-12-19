@@ -49,7 +49,7 @@ export const fitInputSize = (size: Size, limits: InputImageLimits): Size => {
   }
   const enlarged = withShortEdge(fitted, limits.minEdge, Math.ceil)
   if (getEdges(enlarged).long > maxEdge || enlarged.width * enlarged.height > limits.maxPixels) {
-    throw new Error(`An input image of ${size.width}×${size.height} px is too narrow for this model, which needs at least ${limits.minEdge} px on the shorter edge within ${maxEdge} px on the longer one and ${limits.maxPixels} px in total.`)
+    throw new Error(`An input image of ${size.width} × ${size.height} px is too narrow for this model, which needs at least ${limits.minEdge} px on the shorter edge within ${maxEdge} px on the longer one and ${limits.maxPixels} px in total.`)
   }
   return enlarged
 }
@@ -110,7 +110,7 @@ const recodeInputImage: InputRecoder = async ({bitmap, width, height}, limits, b
     }
     size = shrinkInputSize(size, Math.sqrt(budget / lossy.size) * shrinkMargin, limits)
   }
-  throw new Error(`An input image of ${width}×${height} px does not fit into ${describeBytes(budget)}, not even at the smallest size this model takes.`)
+  throw new Error(`An input image of ${width} × ${height} px does not fit into ${describeBytes(budget)}, not even at the smallest size this model takes.`)
 }
 
 /**

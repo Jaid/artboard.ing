@@ -42,7 +42,7 @@ export const MAX_PIXELS = 67_108_864
 export const MAX_WEBP_EDGE = 16_383
 function validateDimensions(width: number, height: number) {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 || width > MAX_EDGE || height > MAX_EDGE || width * height > MAX_PIXELS) {
-    throw new Error('This image exceeds the 67-megapixel or 16,384-pixel edge limit. Choose a smaller export scale or frame.')
+    throw new Error('This image exceeds the 67-megapixel or 16 384-pixel edge limit. Choose a smaller export scale or frame.')
   }
 }
 /** the largest size of the same shape within an edge and a pixel limit; a size within both stays as it is */

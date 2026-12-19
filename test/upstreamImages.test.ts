@@ -38,7 +38,7 @@ describe('input image sizes', () => {
     expect(fitted.width * fitted.height).toBeLessThanOrEqual(16_777_216)
     expect(fitted.width * fitted.height).toBeGreaterThan(16_700_000)
     expect(Math.abs(fitted.width / fitted.height - 1.5)).toBeLessThan(0.001)
-    // Recoded images become WebP, whose edges end at 16,383 px.
+    // Recoded images become WebP, whose edges end at 16 383 px.
     expect(fitInputSize({
       width: 16_384,
       height: 100,

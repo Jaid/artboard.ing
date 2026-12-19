@@ -93,7 +93,7 @@ export type Ingredient = ImageOrigin<IngredientEvidence, 'import' | 'snapshot'> 
   rotation?: Exclude<Rotation, 0>
   /** the untransformed image, present exactly while a rotation or flip is applied */
   sourceAssetId?: string
-  /** small WebP data URL for editor hovers */
+  /** small WebP data URL for collection tiles and prompt hovers */
   thumbnail: string
 }
 

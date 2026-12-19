@@ -10,7 +10,7 @@ function read(key: string) {
   } catch {}
 }
 
-/** Keep the requested tiers separate from their fallbacks until live discovery has finished. */
+/** Stored choices are normalized on every read but never replaced by their fallbacks, so a tier that live discovery confirms later applies again. */
 export const getModelSettings = (model: ImageModel, overrides: GenerationSettings = {}) => ({
   resolution: model.normalizeResolution(overrides.resolution ?? read(keyFor(model.id, 'resolution'))),
   quality: model.normalizeQuality(overrides.quality ?? read(keyFor(model.id, 'quality'))),

@@ -126,13 +126,15 @@ Hovering or selecting a layer reveals its image bounds. Contracted masks add a s
 
 **Preserve the highest local detail** considers every relevant layer, including small high-resolution patches. It does not ignore a repair merely because the repair covers a small fraction of the canvas.
 
-The export dialog – opened through **Export…** in the frame view’s context menu – can export the frame or all visible artwork. It also provides canvas-scale and custom-scale modes. It displays dimensions and megapixels before export. When full detail exceeds 67 megapixels or a 16,384-pixel edge, the app requires an explicit smaller scale/frame or permission to reduce the output. It does not silently discard local detail.
+The export dialog – opened through **Export…** in the frame view’s context menu – can export the frame or all visible artwork. It also provides canvas-scale and custom-scale modes. It displays dimensions and megapixels before export. When full detail exceeds 67 megapixels or a 16 384-pixel edge, the app requires an explicit smaller scale/frame or permission to reduce the output. It does not silently discard local detail.
 
 The dialog offers every raster format the browser can encode: PNG, JPEG and WebP at quality 96%, and lossless WebP. Encoders a browser lacks silently fall back to PNG, so the app also offers AVIF or JPEG XL when the browser can encode them. JPEG gets a white background instead of transparency. Browsers only accept PNG as a clipboard image.
 
 A portable project preserves editable normalized assets, geometry, masks, references and original request/output captures. Raster exports are flattened. This edition does not claim to vectorize generated images.
 
 ### Storage and recovery
+
+Portable projects are limited to 200 mb including base64 encoding. Individual images have the same decoding limits as in the workspace.
 
 The workspace autosaves to IndexedDB using atomic image/document transactions. Failed recovery pauses autosave rather than overwriting recoverable data. The UI prevents editing during initial recovery. **New** explicitly clears the document, references, prompt and history; it offers a save-copy option first. **Open** and project-file drops validate and decode the incoming project before replacing state.
 
@@ -161,19 +163,19 @@ bytedance-seed/seedream-5-0-pro
 
 **Resolution** and **Quality** start at the highest tier each model offers, like 8K for Nano Banana 3. **Background** appears for models whose OpenRouter capabilities list background modes – Nano Banana 3, GPT Image 2.6 Sunburst, Seedream 5.5 and Seedream 5.0 Flash and Pro – and starts at `opaque`, else `auto`. `transparent` returns a PNG with a real alpha channel instead of a checkerboard painted into the picture, so its empty parts show the canvas below the layer; `auto` lets the model decide from the prompt and the inputs. Only the OpenRouter path sends it: with `?ai_endpoint`, the control is hidden, because CLIProxyAPI drops a background from its requests. The browser remembers your choices per model in `localStorage`, so switching models or reloading the page restores them. `?resolution=2K`, `?quality=low` and `?background=transparent` override the respective choices for the model selected at startup.
 
-Catalog models also accept their ID without the vendor prefix. Nano Banana 3 answers 8K with 10,880 × 6,120 px for 16:9, within the decoding limit of 67,108,864 px (8192²), so 8K results keep their very bytes. Layers and collection items made with retired models, like Nano Banana 2.1, Gemini 3.1 Flash Image or Muse Image 1.0, keep their titles. The general chat catalog is not used to decide image-model availability. Account access, credits, prices and actual rendering quality remain provider/account properties, not guarantees made by a dropdown.
+Catalog models also accept their ID without the vendor prefix. Nano Banana 3 answers 8K with 10 880 × 6120 px for 16:9, within the decoding limit of 67 108 864 px (8192²), so 8K results keep their very bytes. Request captures retain the model ID even when the model is no longer in the picker. The general chat catalog is not used to decide image-model availability. Account access, credits, prices and actual rendering quality remain provider/account properties, not guarantees made by a dropdown.
 
 Before a request is sent, it is checked against the model’s capabilities and rebuilt from its allowlisted fields; input images are always embedded PNG, JPEG or WebP, never remote URLs. Up to 32 requests run at once. A host has to speak HTTP/2 to carry them all at the same time – browsers open at most six HTTP/1.1 connections per host and queue the rest, their 240-second timeout included. OpenRouter does, and so does an HTTPS `?openrouter_host` or `?ai_endpoint` behind a current reverse proxy.
 
-An answer may carry an image as large as an uncompressed 67-megapixel RGBA image, so a 4K PNG of 50 mb and an 8K PNG of a few hundred megabytes land as they are. The image is decoded from the answer part by part instead of through one string as long as its base64, which would take hundreds of megabytes of the tab’s JavaScript heap per 8K shot. A result beyond the 67-megapixel or 16,384-pixel edge decoding limits is scaled down to the largest size within them instead of being refused.
+An answer may carry an image as large as an uncompressed 67-megapixel RGBA image, so a 4K PNG of 50 mb and an 8K PNG of a few hundred megabytes land as they are. The image is decoded from the answer part by part instead of through one string as long as its base64, which would take hundreds of megabytes of the tab’s JavaScript heap per 8K shot. A result beyond the 67-megapixel or 16 384-pixel edge decoding limits is scaled down to the largest size within them instead of being refused.
 
 ### Input images
 
 Every input image – the captured canvas and each referenced collection image – is sent with its very bytes as long as the model takes it as it is. Its header decides what it really is, regardless of its file name or type: an image that is not PNG, JPEG or WebP by its signature, a JPEG with an EXIF orientation (the app shows it upright, a provider may not), an animated PNG or WebP, an image beyond the model’s pixel or edge limits or below its shortest edge, and an image larger than its share of the request are recoded. Recoding draws the decoded, upright first frame at the largest size the model takes – enlarged where its shorter edge falls short – and encodes it as lossless WebP, else as WebP at quality 95%, scaling it down further only while it is still too large. The images of a request share its bytes: the smallest go first, so what they leave over goes to the larger ones.
 
-Every model takes up to 20 mb per image and 30 mb per request, because xAI takes at most 20 MiB per image and OpenRouter refuses requests whose images exceed 30 MB together. On top, the pixel and edge limits that OpenRouter’s discovery declares in `input_references` (`max_pixels`, `min_edge`) or that the model traits document apply: Flux 3.1 takes at most 16,777,216 px and at least 256 px on the shorter edge, Seedream at most 36,000,000 px and edges longer than 14 px.
+Every model takes up to 20 mb per image and 30 mb per request, because xAI takes at most 20 971 520 b per image and OpenRouter refuses requests whose images exceed 30 mb together. On top, the pixel and edge limits that OpenRouter’s discovery declares in `input_references` (`max_pixels`, `min_edge`) or that the model traits document apply: Flux 3.1 takes at most 16 777 216 px and at least 256 px on the shorter edge, Seedream at most 36 000 000 px and edges longer than 14 px.
 
-The canvas is captured as lossless WebP. Request captures keep the captured canvas and the collection images themselves, not their recoded copies, so a take sent to another model has the very same context, and a reroll recodes them for the model it goes to.
+The canvas is captured as lossless WebP or, if an edge exceeds WebP’s limit, PNG. Request captures keep the captured canvas and the collection images themselves, not their recoded copies, so a take sent to another model has the very same context, and a reroll recodes them for the model it goes to.
 
 ### OpenRouter host and key
 
@@ -196,9 +198,9 @@ The model ID is sent without its vendor prefix. Gemini models use `/chat/complet
 | Model | Resolution | Quality | Hook |
 | --- | --- | --- | --- |
 | `gemini-nano-banana-3` | 1K, 2K, 4K, 8K | `minimal`, `high` | quality becomes `reasoning_effort`, which CLIProxyAPI turns into the thinking level |
-| `gpt-image-2.6-sunburst` | 1K, 2K, 4K | `auto` … `max` | ratio and resolution become a `size` like `2736x1536` within OpenAI’s limits (multiples of 16, at most 3840 px per edge, 655,360–8,294,400 px), replacing `aspect_ratio` and `resolution` |
+| `gpt-image-2.6-sunburst` | 1K, 2K, 4K | `auto` … `max` | ratio and resolution become a `size` like `2736x1536` within OpenAI’s limits (multiples of 16, at most 3840 px per edge, 655 360–8 294 400 px), replacing `aspect_ratio` and `resolution` |
 | `grok-imagine-image-2.0` | 1K, 2K | `auto`, `low`, `medium` | none |
-| `muse-image-2.0` | none (always the largest) | none | ratio becomes the largest `size` Meta accepts, like `2848x1602` for 16:9 (each edge rounded up to a multiple of 16 counts against 4,608,000 px); `[image 2]` labels become `@Image2`; ratios from 1:4 to 4:1, up to 10 references |
+| `muse-image-2.0` | none (always the largest) | none | ratio becomes the largest `size` Meta accepts, like `2848x1602` for 16:9 (each edge rounded up to a multiple of 16 counts against 4 608 000 px); `[image 2]` labels become `@Image2`; ratios from 1:4 to 4:1, up to 10 references |
 
 ## Keyboard controls
 
@@ -234,7 +236,7 @@ bun run test-browser --development
 
 `bun run check` runs TypeScript and ESLint checks, unit/component tests, the production build and the production browser suite. Set `CHROME_PATH` when Chrome is not in a standard location. Tests use a temporary browser profile; they do not access your normal Chrome profile.
 
-Browser checks include real PNG, SVG and JPEG XL imports, zero-delay Monaco typing, frame ratio snapping, imported-image transforms, cancellation, request capture, a 67 mb answer, input image recoding, generated-layer locking, mask pixel invariants, native-detail raster exports, original-byte and lossless collection exports, PNG clipboard write/read, portable projects, autosave recovery and responsive dark/light layouts.
+Browser checks include real PNG, SVG and JPEG XL imports, zero-delay Monaco typing, frame ratio snapping, imported-image transforms, cancellation, request capture, a 67 mb answer and its portable round trip, input image recoding, generated-layer locking, mask pixel invariants, native-detail raster exports, original-byte and lossless collection exports, PNG clipboard write/read, portable projects, autosave recovery and responsive dark/light layouts.
 
 Provider responses in the repeatable browser suite are deterministic mocks. Running the suite does not spend OpenRouter credits. A real, paid generation smoke test is intentionally separate and requires your configured account.
 
@@ -242,7 +244,7 @@ Test logs and screenshots are written under `out/test/`.
 
 ## Boundaries
 
-This is an 8-bit browser-raster workflow, not an archival HDR or full color-management pipeline. Accepted PNG/JPEG/WebP source bytes are retained; other supported imports are normalized to lossless WebP. Chromium decodes JPEG XL natively. Image-size and export-size limits protect the browser: imports beyond 67 megapixels or a 16,384-pixel edge are scaled down to the largest size within them, while file sizes are not limited. Large documents and undo history still require substantial memory.
+This is an 8-bit browser-raster workflow, not an archival HDR or full color-management pipeline. Accepted PNG/JPEG/WebP source bytes are retained; other supported imports are normalized to lossless WebP. Chromium decodes JPEG XL natively. Image-size and export-size limits protect the browser: imports beyond 67 megapixels or a 16 384-pixel edge are scaled down to the largest size within them, while file sizes are not limited. Large documents and undo history still require substantial memory.
 
 Image models can recompose or shift a subject. **Content-aware alignment** in a generated layer’s controls registers its output onto the canvas it was generated from. It is off by default because geometric registration can misinterpret legitimate edits, and it only moves content when it finds a reliable match. The first activation analyzes the images in a background worker; the result is stored with the layer, so later toggles are instant and survive reloads and portable projects. The layer’s world rectangle and the raw provider output never change; realigned content is clipped to the captured frame.
 

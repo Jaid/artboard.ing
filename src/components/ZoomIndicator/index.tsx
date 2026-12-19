@@ -5,10 +5,8 @@ import {useStore} from '#src/lib/store/index.ts'
 
 import css from './style.module.sass'
 
-/** how long the indicator stays visible after the latest zoom change, in milliseconds */
 export const zoomIndicatorDuration = 2000
 
-/** transient canvas overlay that briefly shows the zoom level whenever it changes */
 const ZoomIndicator = () => {
   const scale = useStore(editorStore, state => state.view.scale)
   const [visible, setVisible] = useState(false)

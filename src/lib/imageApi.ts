@@ -16,14 +16,14 @@ export type ImageRequest = {
   resolution?: string
 }
 const imageDataPattern = /^data:image\/(?:jpeg|png|webp);base64,[+/0-9A-Za-z]+={0,2}$/
-/** the most bytes a returned image can sensibly have: 8-bit RGBA at the 67-megapixel decoding limit, uncompressed, which is what an 8K PNG takes at most */
-export const maxImageBytes = MAX_PIXELS * 4
+/** budget for uncompressed 8-bit RGBA at the decoding limit */
+const maxImageBytes = MAX_PIXELS * 4
 const maxImageBase64Length = Math.ceil(maxImageBytes / 3) * 4
 /** an Image API answer is the image in base64 along with a little JSON */
 export const maxImageResponseBytes = maxImageBase64Length + 1_000_000
 const base64Pattern = /^[+/0-9A-Za-z]+={0,2}$/
-/** characters of base64 decoded at once, a multiple of 4, so only the last part can end in padding */
-export const base64PartLength = 4 * 1024 * 1024
+/** a multiple of four so only the last chunk can contain padding */
+const base64PartLength = 4 * 1024 * 1024
 const base64PartPattern = /^[+/0-9A-Za-z]+$/
 const textEncoder = new TextEncoder
 const base64Key = textEncoder.encode('"b64_json"')
@@ -75,7 +75,7 @@ export function validateImageRequest(value: unknown): ImageRequest {
 }
 
 /** Validates a parsed Image API answer. `image` holds the bytes of an image already decoded from it, whose base64 the answer then leaves empty. */
-export function parseImageResult(value: unknown, image?: Uint8Array<ArrayBuffer>) {
+function parseImageResult(value: unknown, image?: Uint8Array<ArrayBuffer>) {
   if (!isRecord(value) || !Array.isArray(value.data) || !value.data.length) {
     throw new Error('The Image API returned no generated image.')
   }
@@ -94,7 +94,6 @@ export function parseImageResult(value: unknown, image?: Uint8Array<ArrayBuffer>
     cost: typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined,
   }
 }
-
 /** where the base64 of the first image lies in the bytes of an answer, if it is written plainly, without escapes */
 const findBase64 = (bytes: Uint8Array) => {
   let key = bytes.indexOf(base64Key[0])
@@ -128,41 +127,28 @@ const findBase64 = (bytes: Uint8Array) => {
     end,
   }
 }
-/** Decodes base64 part by part, so no string longer than a part is ever made. */
-export const decodeBase64Parts = (bytes: Uint8Array, partLength = base64PartLength) => {
-  const decoder = new TextDecoder
-  const parts: Array<Uint8Array> = []
-  let length = 0
-  for (let offset = 0; offset < bytes.length; offset += partLength) {
-    const text = decoder.decode(bytes.subarray(offset, offset + partLength))
-    const last = offset + partLength >= bytes.length
+/** Decode directly into the final buffer. A second full-size copy can cost over 250 mb per shot. */
+const decodeBase64Parts = (bytes: Uint8Array) => {
+  const decoder = new TextDecoder('utf-8', {ignoreBOM: true})
+  const image = new Uint8Array(Math.ceil(bytes.length / 4) * 3)
+  let written = 0
+  for (let offset = 0; offset < bytes.length; offset += base64PartLength) {
+    const text = decoder.decode(bytes.subarray(offset, offset + base64PartLength))
+    const last = offset + base64PartLength >= bytes.length
     if (!(last ? base64Pattern : base64PartPattern).test(text)) {
       throw new Error('The Image API returned invalid image data.')
     }
-    const part = Uint8Array.fromBase64(text)
-    parts.push(part)
-    length += part.length
+    written += image.subarray(written).setFromBase64(text).written
   }
-  const image = new Uint8Array(length)
-  let offset = 0
-  for (const part of parts) {
-    image.set(part, offset)
-    offset += part.length
-  }
-  return image
+  return image.subarray(0, written)
 }
 
-/**
- * Reads the bytes of an Image API answer.
- *
- * The image is decoded straight from the bytes, part by part. Decoding the whole answer as text instead would make strings as long as the base64 of the image – hundreds of megabytes at 8K, twice over, in the JavaScript heap of the tab, for every shot at once. An answer whose base64 is not written plainly is parsed the usual way.
- */
+/** Avoid materializing the whole base64 string unless JSON escapes require a full parse. */
 export function readImageResult(bytes: Uint8Array) {
   const decoder = new TextDecoder
   const range = findBase64(bytes)
   if (range) {
     const image = decodeBase64Parts(bytes.subarray(range.start, range.end))
-    // The answer without its base64 is small.
     const rest = decoder.decode(bytes.subarray(0, range.start)) + decoder.decode(bytes.subarray(range.end))
     return parseImageResult(JSON.parse(rest), image)
   }
@@ -178,8 +164,8 @@ export async function readBoundedBody(response: Response, limit: number, signal?
   if (!reader) {
     throw new Error('Missing response body.')
   }
-  const chunks: Array<Uint8Array> = []
-  let length = 0
+  const buffer = new ArrayBuffer(0, {maxByteLength: limit})
+  const bytes = new Uint8Array(buffer)
   try {
     while (true) {
       signal?.throwIfAborted()
@@ -187,19 +173,16 @@ export async function readBoundedBody(response: Response, limit: number, signal?
       if (next.done) {
         break
       }
-      length += next.value.byteLength
+      const offset = bytes.length
+      const length = offset + next.value.byteLength
       if (length > limit) {
         throw new Error('The payload exceeds the size limit.')
       }
-      chunks.push(next.value)
+      buffer.resize(length)
+      bytes.set(next.value, offset)
     }
-    const result = new Uint8Array(length)
-    let offset = 0
-    for (const chunk of chunks) {
-      result.set(chunk, offset)
-      offset += chunk.byteLength
-    }
-    return result
+    // Chromium’s TextDecoder only accepts fixed-length buffers.
+    return new Uint8Array(buffer.transferToFixedLength())
   } catch (error) {
     await reader.cancel().catch(() => {})
     throw error

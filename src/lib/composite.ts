@@ -9,7 +9,7 @@ import {createCanvas, getContext} from './image.ts'
 import {getActiveAlignment, getContentRect, getLayerBounds, worldToLayer} from './layerGeometry.ts'
 import {clipMask, createAlphaCanvas, getFeatherField, getSoftMask, isMaskActive, maskDistance} from './mask.ts'
 
-export type RenderRegionOptions = {
+type RenderRegionOptions = {
   background?: string
   /** whether feather methods may adapt to the artwork below a layer; nested coverage renders turn this off */
   coverageAware?: boolean
@@ -18,14 +18,12 @@ export type RenderRegionOptions = {
   region: Rect
   size: Size
 }
-export type RenderedRegion = {
+type RenderedRegion = {
   canvas: OffscreenCanvas
   emptyFraction: number
 }
 assets.subscribeRelease(forgetAdjustedImages)
-
-/** whether a layer contributes any pixels at all */
-export const isLayerShown = (layer: Layer) => layer.visible && (layer.opacity ?? 1) > 0
+const isLayerShown = (layer: Layer) => layer.visible && (layer.opacity ?? 1) > 0
 export const isBackgroundLayer = (layers: ReadonlyArray<Layer>, layer: Layer) => layers[0]?.id === layer.id
 
 const measureEmptyFraction = (canvas: OffscreenCanvas) => {
@@ -51,7 +49,7 @@ type SeamMaskEntry = {
 }
 /** per layer and resolution, so the viewport, coverage probes and exports do not evict each other */
 const seamMaskCache = new WeakMap<Layer, Map<string, SeamMaskEntry>>
-/** One path for the viewport, request crops, exports, clipboard and snapshots. */
+/** The viewport, generation inputs, exports, clipboard and snapshots share this compositor. */
 export function renderRegion(options: RenderRegionOptions): RenderedRegion {
   const {region, size} = options
   if (!(region.width > 0 && region.height > 0)) {
@@ -232,7 +230,7 @@ export const findLayerAt = (layers: ReadonlyArray<Layer>, point: Point) => layer
   return i === 0 || layer.area > 0 && maskDistance(layer, layer.rect, local.x, local.y) <= 0
 })
 
-/** Fraction of the region that stays empty, probed at low resolution; pixels count as covered once they are at least half opaque. */
+/** The low-resolution coverage probe counts pixels as covered once they are at least half opaque. */
 export function measureUncovered(layers: ReadonlyArray<Layer>, region: Rect, maxSide = 128) {
   const scale = maxSide / Math.max(region.width, region.height)
   const {canvas} = renderRegion({

@@ -1,18 +1,17 @@
 import {minimatch} from 'minimatch'
 
-export type PromptPart<Image> = {
+type PromptPart<Image> = {
   image: Image
   type: 'image'
 } | {
   text: string
   type: 'text'
 }
-export type PromptPartsFactory = <Image>(text: string, images: ReadonlyArray<Image>) => Array<PromptPart<Image>>
+type PromptPartsFactory = <Image>(text: string, images: ReadonlyArray<Image>) => Array<PromptPart<Image>>
 
 /** minimatch patterns of endpoint model IDs that accept text and images interleaved in any order */
-export const interleavedModelPatterns: ReadonlyArray<string> = ['gemini-*', '*/gemini-*']
+const interleavedModelPatterns: ReadonlyArray<string> = ['gemini-*', '*/gemini-*']
 
-/** all text first, then all images */
 export const createSequentialPromptParts: PromptPartsFactory = (text, images) => [
   {
     type: 'text',
@@ -31,7 +30,7 @@ export const createInterleavedPromptParts: PromptPartsFactory = <Image>(text: st
   let position = 0
   for (const match of text.matchAll(/\[image (?<number>\d+)\]/gu)) {
     const index = Number(match.groups!.number) - 1
-    if (index >= images.length || placed.has(index)) {
+    if (index < 0 || index >= images.length || placed.has(index)) {
       continue
     }
     placed.add(index)

@@ -1,40 +1,17 @@
 import type {AlignmentResult, GrayImage} from './align.ts'
-import type {AlignmentRequest, AlignmentResponse} from './worker.ts'
+import type {AlignmentRequest} from './worker.ts'
 
 import {createCanvas, fitWithin, getContext} from '#src/lib/image.ts'
 
+import {WorkerClient} from '../WorkerClient.ts'
 import {decideAlignment, toGray} from './align.ts'
 
 const analysisSide = 128
-let worker: Worker | undefined
-let nextId = 0
-const pending = new Map<number, PromiseWithResolvers<AlignmentResult>>
-const getWorker = () => {
-  if (!worker) {
-    worker = new Worker(new URL('worker.ts', import.meta.url), {
-      type: 'module',
-      name: 'alignment',
-    })
-    worker.addEventListener('message', (event: MessageEvent<AlignmentResponse>) => {
-      const request = pending.get(event.data.id)
-      pending.delete(event.data.id)
-      if (event.data.result) {
-        request?.resolve(event.data.result)
-      } else {
-        request?.reject(new Error(event.data.error ?? 'Alignment failed'))
-      }
-    })
-    worker.addEventListener('error', () => {
-      for (const request of pending.values()) {
-        request.reject(new Error('The alignment worker could not start.'))
-      }
-      pending.clear()
-      worker?.terminate()
-      worker = undefined
-    })
-  }
-  return worker
-}
+const worker = new WorkerClient<AlignmentRequest, AlignmentResult>(() => new Worker(new URL('worker.ts', import.meta.url), {
+  type: 'module',
+  name: 'alignment',
+}))
+
 type AnalysisSource = CanvasImageSource & {
   height: number
   width: number
@@ -51,7 +28,7 @@ const toAnalysisImage = (source: AnalysisSource, aspect: number): GrayImage => {
   return toGray(data, canvas.width, canvas.height)
 }
 
-export type RegistrationResult = AlignmentResult & {
+type RegistrationResult = AlignmentResult & {
   applied: boolean
   reason: string
 }
@@ -62,14 +39,10 @@ export type RegistrationResult = AlignmentResult & {
  */
 export const registerOutput = async (input: AnalysisSource, output: AnalysisSource, aspect: number): Promise<RegistrationResult> => {
   const request: AlignmentRequest = {
-    id: nextId++,
     input: toAnalysisImage(input, aspect),
     output: toAnalysisImage(output, aspect),
   }
-  const resolvers = Promise.withResolvers<AlignmentResult>()
-  pending.set(request.id, resolvers)
-  getWorker().postMessage(request, [request.input.data.buffer, request.output.data.buffer])
-  const result = await resolvers.promise
+  const result = await worker.run(request, [request.input.data.buffer, request.output.data.buffer])
   const decision = decideAlignment(result)
   return {
     ...result,
@@ -77,4 +50,3 @@ export const registerOutput = async (input: AnalysisSource, output: AnalysisSour
     reason: decision.reason,
   }
 }
-

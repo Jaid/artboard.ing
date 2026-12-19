@@ -2,7 +2,6 @@ import type {AdjustmentParameters} from '../color.ts'
 
 export type AdjustableSource = ImageBitmap | OffscreenCanvas
 
-/** a rendered, adjusted copy of a source image */
 export type AdjustedImage = ImageBitmap | OffscreenCanvas
 
 export abstract class AdjustmentRenderer {

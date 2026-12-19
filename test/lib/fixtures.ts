@@ -11,31 +11,6 @@ export const createRect = (width: number, height: number, x = 0, y = 0): Rect =>
   height,
 })
 
-/** a visible, unmasked imported layer whose asset id is derived from its id */
-export const createLayer = (id: string, extra: Partial<Layer> = {}): Layer => ({
-  id,
-  assetId: `asset-${id}`,
-  name: id,
-  kind: 'import',
-  createdAt: 0,
-  visible: true,
-  area: 1,
-  feather: 0,
-  rect: createRect(100, 100),
-  ...extra,
-})
-
-export const createIngredient = (index: number, extra: Partial<Ingredient> = {}): Ingredient => ({
-  id: `ingredient-${index}`,
-  assetId: `asset-${index}`,
-  index,
-  name: `Image ${index}`,
-  kind: 'import',
-  thumbnail: 'data:image/webp;base64,AAAA',
-  createdAt: 0,
-  ...extra,
-})
-
 export const createEvidence = (id: string, extra: Partial<GenerationEvidence> = {}): GenerationEvidence => ({
   id,
   capturedAt: 0,
@@ -48,6 +23,36 @@ export const createEvidence = (id: string, extra: Partial<GenerationEvidence> = 
   ratio: '1:1',
   referenceAssetIds: [],
   resolution: '',
+  ...extra,
+})
+
+export const createLayer = (id: string, {kind, evidence, ...extra}: Partial<Layer> = {}): Layer => ({
+  id,
+  assetId: `asset-${id}`,
+  name: id,
+  ...kind === 'generated' ? {
+    kind,
+    evidence: evidence ?? createEvidence(id),
+  } : {kind: 'import'},
+  createdAt: 0,
+  visible: true,
+  area: 1,
+  feather: 0,
+  rect: createRect(100, 100),
+  ...extra,
+})
+
+export const createIngredient = (index: number, {kind, evidence, ...extra}: Partial<Ingredient> = {}): Ingredient => ({
+  id: `ingredient-${index}`,
+  assetId: `asset-${index}`,
+  index,
+  name: `Image ${index}`,
+  ...kind === 'generated' ? {
+    kind,
+    evidence: evidence ?? createEvidence(String(index), {outputAssetId: extra.assetId ?? `asset-${index}`}),
+  } : {kind: kind ?? 'import'},
+  thumbnail: 'data:image/webp;base64,AAAA',
+  createdAt: 0,
   ...extra,
 })
 

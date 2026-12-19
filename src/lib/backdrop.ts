@@ -1,11 +1,10 @@
 import {Store} from './store/index.ts'
 
-export type BackdropPreset = {
+type BackdropPreset = {
   title: string
   value: string
 }
 
-/** the checkerboard and solid colors the collection details offer behind transparent pictures, like the background presets of Debackground */
 export const backdropPresets: ReadonlyArray<BackdropPreset> = [
   {
     title: 'Checkerboard',

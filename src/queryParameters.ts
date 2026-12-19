@@ -56,11 +56,11 @@ const cssColor = (value: unknown) => {
 }
 const queryParameters = readPermalink(typeof location === 'undefined' ? '' : location.href, {schema: {
   defaults: {
-    /** OpenRouter image model to use, with or without vendor prefix */
-    model: 'google\u{2F}gemini-nano-banana-3',
-    /** frame aspect ratio like “16:9”; falls back to the closest ratio the model supports */
+    /** model ID with or without vendor prefix; empty uses the picker’s default */
+    model: '',
+    /** frame aspect ratio like “16:9”; falls back to the closest supported ratio */
     ratio: '1:1',
-    /** resolution tier like “1K”, “2K” or “4K”; empty uses the model default */
+    /** resolution tier like “2K” or “8K”; empty uses the model default */
     resolution: '',
     /** quality level for models that support it; empty uses the model default */
     quality: '',
@@ -76,7 +76,7 @@ const queryParameters = readPermalink(typeof location === 'undefined' ? '' : loc
     area: 1,
     /** feather algorithm: “smooth” (default; crease-free contours that also hide where the artwork below ends) or “distance” (the original signed-distance ramp) */
     feather_method: defaultFeatherMethodId,
-    /** OpenAI-compatible base URL like “http://127.0.0.1:8317/v1” (CLIProxyAPI); when set, generations go there through the AI SDK instead of OpenRouter */
+    /** base URL for an OpenAI-compatible endpoint like “http://127.0.0.1:8317/v1” (CLIProxyAPI); when set, generations go there through the AI SDK instead of OpenRouter */
     ai_endpoint: '',
     /** the origin serving OpenRouter’s API, like an OpenRouter proxy or another server speaking the same API; a bare host like “openrouter.nas.lan” means HTTPS */
     openrouter_host: openRouterOrigin,

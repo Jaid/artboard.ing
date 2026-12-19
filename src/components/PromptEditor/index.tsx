@@ -191,7 +191,6 @@ const PromptEditor = () => {
     }
     /** where and in which color the caret is shown, so an unchanged caret is not redecorated on every dragover */
     let shown = ''
-    /** where the caret stands, which is where a drop lands */
     let shownPosition: TextPosition | undefined
     const hide = () => {
       shown = ''
@@ -290,7 +289,6 @@ const PromptEditor = () => {
     }
     const decorations = findReferences(model.getValue()).flatMap(reference => {
       const className = reference.index === 0 ? css.canvasReference : (available.has(reference.index) ? css.reference : css.missingReference)
-      // References to the hovered collection tile light up.
       const token = {
         range: range(reference.start, reference.referenceEnd),
         options: {inlineClassName: reference.index === hovered ? `${className} ${css.hoveredReference}` : className},

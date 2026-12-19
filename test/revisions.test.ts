@@ -1,9 +1,9 @@
-import type {GenerationEvidence, Layer} from '#src/lib/state.ts'
+import type {GenerationEvidence} from '#src/lib/state.ts'
 
 import {describe, expect, test} from 'bun:test'
 
 import {collectDocumentAssetIds, parseProjectDocument} from '#src/lib/projectSchema.ts'
-import {findRevisionIngredient, getAssetOccurrences, getRevisionIndex, getRevisionIndices, getRevisions, withAddedRevision, withRevision} from '#src/lib/revisions.ts'
+import {getAssetOccurrences, getRevisionIndex, getRevisionIndices, getRevisions, withAddedRevision, withRevision} from '#src/lib/revisions.ts'
 
 import {createEvidence, createIngredient, createLayer, createRect} from './lib/fixtures.ts'
 
@@ -20,7 +20,6 @@ const generated = createLayer('layer', {
   kind: 'generated',
   name: 'a cat',
   rect,
-  modelId: 'google/gemini-nano-banana-3',
   evidence: evidence('a'),
   contentAware: true,
   alignment: {
@@ -35,21 +34,16 @@ describe('revisions', () => {
     expect(getRevisions(generated)).toHaveLength(1)
     expect(getRevisionIndex(generated)).toBe(0)
     expect(withRevision(generated, 0)).toBe(generated)
-    expect(getRevisions({
-      ...generated,
-      kind: 'import',
-      evidence: undefined,
-    })).toEqual([])
+    expect(getRevisions(createLayer('import'))).toEqual([])
   })
   test('a reroll becomes the shown revision; switching back restores everything that belongs to a shot', () => {
     const rerolled = withAddedRevision(generated, {
       assetId: 'out-b',
-      evidence: evidence('b'),
-      modelId: 'x-ai/grok-imagine-image-2.0',
+      evidence: evidence('b', {modelId: 'x-ai/grok-imagine-image-2.0'}),
     })
     expect(rerolled.assetId).toBe('out-b')
     expect(rerolled.evidence?.id).toBe('b')
-    expect(rerolled.modelId).toBe('x-ai/grok-imagine-image-2.0')
+    expect(rerolled.evidence?.modelId).toBe('x-ai/grok-imagine-image-2.0')
     // The alignment belongs to the first output, not to the new one; layer settings stay.
     expect('alignment' in rerolled).toBe(false)
     expect(rerolled.contentAware).toBe(true)
@@ -61,11 +55,10 @@ describe('revisions', () => {
       evidence: evidence('c'),
     })
     expect(getRevisions(third).map(item => item.assetId)).toEqual(['out-a', 'out-b', 'out-c'])
-    expect('modelId' in third).toBe(false)
     const first = withRevision(third, 0)
     expect(first.assetId).toBe('out-a')
     expect(first.alignment).toEqual(generated.alignment)
-    expect(first.modelId).toBe(generated.modelId)
+    expect(first.evidence).toBe(generated.evidence)
     // An alignment computed while a revision is shown is kept when switching away and back.
     const aligned = {
       ...withRevision(first, 2),
@@ -84,13 +77,7 @@ describe('revisions', () => {
       assetId: 'out-b',
       evidence: evidence('b'),
     })
-    const copy: Layer = {
-      ...generated,
-      id: 'copy',
-      kind: 'import',
-      evidence: undefined,
-      assetId: 'out-a',
-    }
+    const copy = createLayer('copy', {assetId: 'out-a'})
     expect(getAssetOccurrences([rerolled, copy], 'out-a').map(item => [item.layer.id, item.buried])).toEqual([['layer', true], ['copy', false]])
     expect(getAssetOccurrences([rerolled, copy], 'out-b').map(item => [item.layer.id, item.buried])).toEqual([['layer', false]])
     expect(getAssetOccurrences([rerolled, copy], 'nothing')).toEqual([])
@@ -105,10 +92,10 @@ describe('revisions', () => {
     })
     const ingredients = [createIngredient(7, {assetId: 'out-c'}), createIngredient(3, {assetId: 'out-a'}), createIngredient(9, {
       assetId: 'turned-b',
+      kind: 'generated',
       evidence: evidence('b'),
     })]
     // The item of the second revision shows another image now, but keeps its request capture.
-    expect(getRevisions(layer).map(revision => findRevisionIngredient(revision, ingredients)?.index)).toEqual([3, 9, 7])
     expect(getRevisionIndices(layer, ingredients)).toEqual([3, 9, 7])
     expect(getRevisionIndices(layer, ingredients.slice(0, 2))).toEqual([3, 7])
     expect(getRevisionIndices(layer, [])).toEqual([])
@@ -131,10 +118,7 @@ describe('revisions', () => {
     expect(parsed.layers[0].revision).toBe(1)
     expect(parsed.layers[0].revisions?.map(item => item.assetId)).toEqual(['out-a', 'out-b'])
     expect(parsed.layers[0].revisions?.[0].alignment).toEqual(generated.alignment)
-    const ids = collectDocumentAssetIds([parsed])
-    for (const id of ['out-a', 'out-b', 'ref-a', 'ref-b', 'canvas']) {
-      expect(ids.has(id)).toBe(true)
-    }
+    expect(collectDocumentAssetIds([parsed])).toEqual(new Set(['out-a', 'out-b', 'ref-a', 'ref-b', 'canvas']))
     const invalid = (layer: Record<string, unknown>) => () => parseProjectDocument({
       ...document,
       layers: [{
@@ -143,7 +127,10 @@ describe('revisions', () => {
       }],
     })
     expect(invalid({revision: 2})).toThrow()
-    expect(invalid({revisions: []})).toThrow()
+    expect(invalid({
+      revision: 0,
+      revisions: rerolled.revisions?.slice(0, 1),
+    })).toThrow()
     expect(invalid({opacity: 1.5})).toThrow()
     expect(invalid({
       kind: 'import',

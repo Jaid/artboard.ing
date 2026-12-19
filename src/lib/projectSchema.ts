@@ -17,17 +17,7 @@ const text = (v: unknown, limit = 200) => (typeof v === 'string' && v.length > 0
 const emptyText = (v: unknown) => (typeof v === 'string' && v.length <= 110_000 ? v : fail())
 const number = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : fail())
 const bool = (v: unknown) => (typeof v === 'boolean' ? v : fail())
-export function parseRect(v: unknown): Rect {
-  if (!isRecord(v)) {
-    return fail()
-  }
-  return {
-    x: number(v.x, -1e8, 1e8),
-    y: number(v.y, -1e8, 1e8),
-    width: number(v.width, 0.001, 1e7),
-    height: number(v.height, 0.001, 1e7),
-  }
-}
+const choice = <Option extends string>(value: unknown, ...options: Array<Option>) => options.find(option => option === value) ?? fail()
 export function parseProjectDocument(value: unknown): ProjectDocument {
   if (!isRecord(value) || !Array.isArray(value.layers) || !Array.isArray(value.ingredients) || value.layers.length > 1000 || value.ingredients.length > 1000) {
     return fail()
@@ -43,14 +33,14 @@ export function parseProjectDocument(value: unknown): ProjectDocument {
     return id
   }
   const layers: Array<Layer> = value.layers.map(v => {
-    if (!isRecord(v) || !['generated', 'import'].includes(String(v.kind))) {
+    if (!isRecord(v)) {
       return fail()
     }
     const result: Layer = {
       id: uniqueId(v.id),
       assetId: text(v.assetId),
       name: text(v.name, 1000),
-      kind: v.kind as Layer['kind'],
+      ...parseOrigin(v, evidence, 'import'),
       createdAt: number(v.createdAt, 0, 9e15),
       rect: parseRect(v.rect),
       visible: bool(v.visible),
@@ -78,9 +68,6 @@ export function parseProjectDocument(value: unknown): ProjectDocument {
     if (v.opacity !== undefined) {
       result.opacity = number(v.opacity, 0, 1)
     }
-    if (v.modelId !== undefined) {
-      result.modelId = text(v.modelId)
-    }
     if (v.contentAware !== undefined) {
       result.contentAware = bool(v.contentAware)
     }
@@ -96,15 +83,8 @@ export function parseProjectDocument(value: unknown): ProjectDocument {
     if ((result.contentAware || result.alignment) && result.kind !== 'generated') {
       return fail()
     }
-    const captured = evidence(v.evidence)
-    if (captured) {
-      if (result.kind !== 'generated') {
-        return fail()
-      }
-      result.evidence = captured
-    }
     if (v.revisions !== undefined) {
-      if (result.kind !== 'generated' || !result.evidence || !Array.isArray(v.revisions) || v.revisions.length < 1 || v.revisions.length > 1000) {
+      if (result.kind !== 'generated' || !Array.isArray(v.revisions) || v.revisions.length < 2 || v.revisions.length > 1000) {
         return fail()
       }
       result.revisions = v.revisions.map(revision)
@@ -127,9 +107,6 @@ export function parseProjectDocument(value: unknown): ProjectDocument {
       return fail()
     }
     indexes.add(index)
-    if (!['generated', 'import', 'snapshot'].includes(String(v.kind))) {
-      return fail()
-    }
     // Thumbnails are regenerated from decoded assets, not trusted HTML or URLs.
     const result: Ingredient = {
       id: uniqueId(v.id),
@@ -138,12 +115,11 @@ export function parseProjectDocument(value: unknown): ProjectDocument {
       name: text(v.name, 1000),
       createdAt: number(v.createdAt, 0, 9e15),
       thumbnail: '',
-      kind: v.kind as Ingredient['kind'],
+      ...parseOrigin(v, capture, 'import', 'snapshot'),
     }
     if (v.rotation !== undefined) {
       result.rotation = isRotation(v.rotation) && v.rotation !== 0 ? v.rotation : fail()
     }
-    // The original image is kept exactly while a rotation or flip is applied.
     if (v.sourceAssetId !== undefined) {
       result.sourceAssetId = text(v.sourceAssetId)
     }
@@ -153,13 +129,9 @@ export function parseProjectDocument(value: unknown): ProjectDocument {
     if (Boolean(result.sourceAssetId) !== Boolean(result.rotation || result.flip)) {
       return fail()
     }
-    const captured = capture(v.evidence)
-    if (captured) {
-      // A reference recreated from a turned canvas layer can start with different pixels than the raw output. Transforms have no canvas layer.
-      if (result.kind !== 'generated' || !captured.frame && captured.outputAssetId !== (result.sourceAssetId ?? result.assetId)) {
-        return fail()
-      }
-      result.evidence = captured
+    // A reference recreated from a turned layer can differ from its raw output. Transforms have no layer.
+    if (result.evidence && !result.evidence.frame && result.evidence.outputAssetId !== (result.sourceAssetId ?? result.assetId)) {
+      return fail()
     }
     return result
   })
@@ -171,6 +143,29 @@ export function parseProjectDocument(value: unknown): ProjectDocument {
     layers,
     ingredients,
     nextIngredientIndex: next,
+  }
+}
+function parseOrigin<Capture, Kind extends string>(value: Record<string, unknown>, parseCapture: (data: unknown) => Capture, ...kinds: Array<Kind>) {
+  if (value.kind === 'generated') {
+    return {
+      kind: 'generated' as const,
+      evidence: parseCapture(value.evidence),
+    }
+  }
+  if (value.evidence !== undefined) {
+    return fail()
+  }
+  return {kind: choice(value.kind, ...kinds)}
+}
+function parseRect(v: unknown): Rect {
+  if (!isRecord(v)) {
+    return fail()
+  }
+  return {
+    x: number(v.x, -1e8, 1e8),
+    y: number(v.y, -1e8, 1e8),
+    width: number(v.width, 0.001, 1e7),
+    height: number(v.height, 0.001, 1e7),
   }
 }
 const addEvidenceAssetIds = (ids: Set<string>, captured: IngredientEvidence | undefined) => {
@@ -230,10 +225,9 @@ export function parseEditor(value: unknown): PersistedEditorState {
     ratio,
     resolution: model.normalizeResolution(emptyText(value.resolution)),
     quality: model.normalizeQuality(emptyText(value.quality)),
-    // States from before the background control lack it; staying empty, it leaves the remembered choice alone.
-    background: value.background === undefined ? '' : model.normalizeBackground(emptyText(value.background)),
+    background: model.normalizeBackground(emptyText(value.background)),
     shots: typeof value.shots === 'number' && shotCounts.includes(value.shots) ? value.shots : fail(),
-    exportMode: ['canvas', 'custom', 'detail'].includes(String(value.exportMode)) ? value.exportMode as PersistedEditorState['exportMode'] : fail(),
+    exportMode: choice(value.exportMode, 'canvas', 'custom', 'detail'),
     exportScale: number(value.exportScale, 0.01, 64),
     demoMode: bool(value.demoMode),
   }
@@ -256,8 +250,7 @@ function revision(v: unknown): GenerationRevision {
   }
   return {
     assetId: text(v.assetId),
-    evidence: evidence(v.evidence) ?? fail(),
-    ...v.modelId === undefined ? {} : {modelId: text(v.modelId)},
+    evidence: evidence(v.evidence),
     ...v.alignment === undefined ? {} : {alignment: alignment(v.alignment)},
   }
 }
@@ -274,17 +267,14 @@ function parseAdjustments(v: unknown) {
   return normalizeAdjustments(parsed)
 }
 /** the request capture of a layer, which always knows the frame its result was placed in */
-function evidence(v: unknown): GenerationEvidence | undefined {
+function evidence(v: unknown): GenerationEvidence {
   const captured = capture(v)
-  return captured && {
+  return {
     ...captured,
     frame: captured.frame ?? fail(),
   }
 }
-function capture(v: unknown): IngredientEvidence | undefined {
-  if (v === undefined) {
-    return undefined
-  }
+function capture(v: unknown): IngredientEvidence {
   if (!isRecord(v) || !Array.isArray(v.referenceAssetIds) || v.referenceAssetIds.length > 32) {
     return fail()
   }

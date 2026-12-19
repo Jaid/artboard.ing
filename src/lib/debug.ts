@@ -13,7 +13,7 @@ import {encodeUpstreamImages} from './upstreamImages.ts'
 import {captureCanvasSnapshot, newProject} from './workspaceIO.ts'
 
 /** Local inspection interface, enabled in development or with ?debug=true. Contains no credentials. */
-export const debugHandle = {
+const debugHandle = {
   actions,
   assets,
   editorStore,

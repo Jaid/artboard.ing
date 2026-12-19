@@ -1,7 +1,7 @@
 import type {Asset} from './assets.ts'
 import type {Point, Rect} from './geometry.ts'
 import type {RatioString} from './ratio.ts'
-import type {Ingredient, Layer, ProjectDocument} from './state.ts'
+import type {Ingredient, IngredientOrigin, Layer, ProjectDocument} from './state.ts'
 import type {CommitOptions} from './store/index.ts'
 
 import {createId} from '#src/lib/createId.ts'
@@ -132,7 +132,7 @@ const mapLayers = (document: ProjectDocument, id: string, mapper: (layer: Layer)
   layers: document.layers.map(layer => (layer.id === id ? mapper(layer) : layer)),
 })
 
-export type LayerPatch = Partial<Pick<Layer, 'adjustments' | 'area' | 'contentAware' | 'feather' | 'featherAllEdges' | 'name' | 'offsetX' | 'offsetY' | 'opacity' | 'rect' | 'rotation' | 'roundness' | 'visible'>>
+type LayerPatch = Partial<Pick<Layer, 'adjustments' | 'area' | 'contentAware' | 'feather' | 'featherAllEdges' | 'name' | 'offsetX' | 'offsetY' | 'opacity' | 'rect' | 'rotation' | 'roundness' | 'visible'>>
 
 export const updateLayer = (id: string, patch: LayerPatch, options: CommitOptions = {}) => {
   const layer = getLayer(id)
@@ -170,7 +170,6 @@ export const updateLayer = (id: string, patch: LayerPatch, options: CommitOption
     patch.rotation = ((patch.rotation + 180) % 360 + 360) % 360 - 180
   }
   if ('adjustments' in patch) {
-    // Neutral looks are stored as no adjustments at all.
     patch.adjustments &&= normalizeAdjustments(patch.adjustments)
   }
   projectStore.commit(document => mapLayers(document, id, current => {
@@ -307,15 +306,17 @@ const getNextIngredientIndex = () => {
 }
 
 /** Builds a numbered collection entry. The number is reserved immediately, so it is never handed out twice. */
-export async function createIngredient(asset: Asset, name: string, kind: Ingredient['kind'], evidence?: Ingredient['evidence']): Promise<Ingredient> {
+export async function createIngredient(asset: Asset, name: string, origin: IngredientOrigin): Promise<Ingredient> {
   const index = getNextIngredientIndex()
   return {
     id: createId(),
     index,
     assetId: asset.id,
     name,
-    kind,
-    evidence,
+    ...typeof origin === 'string' ? {kind: origin} : {
+      kind: 'generated',
+      evidence: origin,
+    },
     thumbnail: await createThumbnailDataUrl(asset.bitmap),
     createdAt: Date.now(),
   }

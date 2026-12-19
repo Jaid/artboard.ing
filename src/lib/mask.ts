@@ -5,9 +5,9 @@ import {getFeatherMethod} from './feather/index.ts'
 import {clamp} from './geometry.ts'
 
 export type MaskSettings = {
-  /** Fraction of rectangular area retained before corner rounding. */
+  /** fraction of rectangular area retained before corner rounding */
   area: number
-  /** Inward feather width as a fraction of half the shorter mask side. */
+  /** inward feather width as a fraction of half the shorter mask side */
   feather: number
   /** Normally only overlap with underlying artwork is feathered. */
   featherAllEdges?: boolean
@@ -16,7 +16,7 @@ export type MaskSettings = {
   roundness?: number
 }
 /** feather depths sampled at the pixel centers of a grid that spans the layer */
-export type FeatherField = Size & {
+type FeatherField = Size & {
   depth: Float32Array
   method: FeatherMethod
   /** feather width in grid pixels */
@@ -51,7 +51,7 @@ export const getMaskRect = (settings: MaskSettings, size: Size): Rect => {
     height,
   }
 }
-export const getFeatherShape = (settings: MaskSettings, size: Size): FeatherShape => {
+const getFeatherShape = (settings: MaskSettings, size: Size): FeatherShape => {
   const m = getMaskMetrics(settings, size)
   return {
     centerX: m.x + m.width / 2,
@@ -66,7 +66,7 @@ export const getFeatherShape = (settings: MaskSettings, size: Size): FeatherShap
 /** the fully opaque core of the feathered mask that the viewport outlines, relative to the mask rectangle */
 export const getFeatherCore = (settings: MaskSettings, size: Size, method = getFeatherMethod()) => method.getCore(getFeatherShape(settings, size))
 
-/** Signed distance to a rounded rectangle, negative inside. */
+/** signed distance to a rounded rectangle, negative inside */
 export function maskDistance(settings: MaskSettings, size: Size, x: number, y: number) {
   const m = getMaskMetrics(settings, size)
   if (!m.width || !m.height) {
@@ -108,7 +108,7 @@ const remember = <Value>(cache: Map<string, Value>, key: string, create: () => V
   }
   return value
 }
-export const getMaskGridSize = (size: Size, maxSide: number): Size => ({
+const getMaskGridSize = (size: Size, maxSide: number): Size => ({
   width: Math.max(1, Math.round(maxSide * size.width / Math.max(size.width, size.height))),
   height: Math.max(1, Math.round(maxSide * size.height / Math.max(size.width, size.height))),
 })

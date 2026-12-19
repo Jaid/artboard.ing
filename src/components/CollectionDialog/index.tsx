@@ -50,7 +50,7 @@ const formatBytes = (bytes: number) => {
     value /= 1000
     unit++
   }
-  return `${unit ? value.toFixed(1) : value} ${byteUnits[unit]}`
+  return `${unit ? value.toFixed(1) : value} ${byteUnits[unit]}`
 }
 const formatTime = (timestamp: number) => {
   const date = new Date(timestamp)
@@ -68,12 +68,10 @@ type InputPreview = {
   preview: number | undefined
 }
 
-/** Details of a collection tile, opened by clicking it: the large picture, how it came to be and the same actions as its context menu. */
 export default function CollectionDialog() {
   const dialog = useRef<HTMLDialogElement>(null)
   const index = useStore(collectionDialogStore, state => state.index)
   const ingredient = useStore(projectStore, state => (index ? state.ingredients.find(item => item.index === index) : undefined))
-  // An item removed while its details are open leaves nothing to show.
   const open = index === 0 || Boolean(ingredient)
   // The focused control can vanish with the previous tile, so scope navigation independently of focus.
   useExclusiveScope('collection', open)
@@ -167,7 +165,6 @@ function useInputPreview(inputs: ReadonlyArray<string>) {
   })
   return stack.at(-1)?.position
 }
-/** the picture as large as the dialog allows, keeping its aspect ratio, on the chosen backdrop; a transparent picture offers the backdrops below it */
 function Picture({aspect, children, transparent}: {
   aspect: number
   children: ReactNode
@@ -183,7 +180,6 @@ function Picture({aspect, children, transparent}: {
     {transparent && <BackdropPicker />}
   </figure>
 }
-/** the column next to the picture: the details on top, the actions of the tile’s context menu below them */
 function Side({children, index}: {
   children: ReactNode
   index: number
@@ -224,7 +220,6 @@ function IngredientDetails({ingredient}: {ingredient: Ingredient}) {
       <p className={css.facts}>{facts.join(' · ')}<br />{describeUsage(layers, ingredient.assetId)}{orientation && <><br />{orientation}</>}</p>
       <RevisionPosition ingredient={ingredient} />
       {evidence && <Capture evidence={evidence} inputs={inputs} preview={preview} />}
-      {!evidence && ingredient.kind === 'generated' && <p className={css.note}>No request capture is stored for this image.</p>}
     </Side>
   </>
 }
@@ -243,7 +238,6 @@ function RevisionPosition({ingredient}: {ingredient: Ingredient}) {
   }
   return <p className={css.note} data-testid='collection-dialog-revision'>Revision {position + 1}/{revisions.length} of the layer “{layer.name}”{position === getRevisionIndex(layer) && ' · shown'}. The arrow keys only go through its revisions.</p>
 }
-/** the prompt and the settings a generation was requested with */
 function Capture({evidence, inputs, preview}: InputPreview & {evidence: IngredientEvidence}) {
   const model = describeModel(evidence.modelId)
   return <>
@@ -262,7 +256,7 @@ function Capture({evidence, inputs, preview}: InputPreview & {evidence: Ingredie
         {evidence.resolution && <><dt>Resolution</dt><dd>{evidence.resolution}</dd></>}
         {evidence.quality && <><dt>Quality</dt><dd>{evidence.quality}</dd></>}
         {evidence.background && <><dt>Background</dt><dd>{evidence.background}</dd></>}
-        {evidence.cost !== undefined && <><dt>Cost</dt><dd>$ {evidence.cost.toFixed(4)}</dd></>}
+        {evidence.cost !== undefined && <><dt>Cost</dt><dd>$ {evidence.cost.toFixed(4)}</dd></>}
         {evidence.demo && <><dt>Mode</dt><dd>Procedural demo · not AI</dd></>}
         <dt>Requested</dt>
         <dd>{formatTime(evidence.capturedAt)}</dd>
@@ -272,7 +266,6 @@ function Capture({evidence, inputs, preview}: InputPreview & {evidence: Ingredie
     </div>
   </>
 }
-/** an image the request was sent with, labeled like in the prompt the model received */
 function InputImage({canvas, current, id, position}: {
   canvas: boolean
   current: boolean

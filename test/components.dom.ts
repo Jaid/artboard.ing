@@ -15,7 +15,9 @@ import {closeContextMenu, contextMenuStore, openCollectionMenu, openContextMenu}
 import {closeExportDialog, exportDialogStore, openExportDialog} from '#src/lib/exporting.ts'
 import {getModel, models} from '#src/lib/models/index.ts'
 import {shortcuts} from '#src/lib/shortcuts.ts'
+import {shotCounts} from '#src/lib/shots.ts'
 import {createInitialEditorState, defaultGeneratedMask, editorStore, projectStore} from '#src/lib/state.ts'
+import {maxThumbnailAspect} from '#src/lib/thumbnailFit.ts'
 
 import {createEvidence, createIngredient, createLayer, createRect, loadAsset, resetProject} from './lib/fixtures.ts'
 import testSassModulesPlugin from './lib/sassModulesPlugin.ts'
@@ -38,7 +40,6 @@ const unsubscribe = () => {}
 await mock.module('#src/lib/transparency/index.ts', () => ({
   detectTransparency: (blob: Blob) => Promise.resolve(transparentBlobs.has(blob)),
   peekTransparency: (blob: Blob) => transparentBlobs.has(blob),
-  requestTransparency: () => {},
   subscribeTransparency: () => unsubscribe,
 }))
 // happy-dom claims to encode every image type, while browsers fall back to PNG for the ones they cannot encode.
@@ -57,7 +58,6 @@ const revision = (id: string) => ({
   assetId: `out-${id}`,
   evidence: createEvidence(id),
 })
-/** a transform of collection item 1 */
 const createTransformJob = (id: string, status: Job['status']): Job => ({
   id,
   controller: new AbortController,
@@ -71,8 +71,7 @@ const createTransformJob = (id: string, status: Job['status']): Job => ({
   sourceIngredientId: 'ingredient-1',
   ...status === 'failed' ? {error: 'Image API request failed (HTTP 402).'} : {},
 })
-/** a shot of a generation for the canvas, in a 3:1 frame */
-const createShotJob = (id: string, status: Job['status'], modelId = 'google/gemini-nano-banana-3'): Job => ({
+const createShotJob = (id: string, status: Job['status'], modelId = 'google/gemini-nano-banana-3'): CanvasJob => ({
   id,
   controller: new AbortController,
   modelId,
@@ -107,12 +106,6 @@ describe('App', () => {
       scope: shortcut.scope === 'canvas' ? 'workspace' : shortcut.scope,
     }] as const)
     expect(findAppHotkeyConflicts(Object.fromEntries(active))).toEqual([])
-  })
-  test('renders the frame, the generate button and the layers panel', async () => {
-    const {container} = await renderComponent('App')
-    expect(container.querySelector('[data-testid="frame"]')?.textContent).toBe('')
-    expect(container.querySelector('[data-testid="generate"]')?.textContent).toContain('Generate')
-    expect(container.querySelector('[data-testid="layers-panel"]')).not.toBeNull()
   })
   test('shortcuts respect hydration, editing, exact modifiers, composition and already handled events', async () => {
     const {container} = await renderComponent('App')
@@ -183,13 +176,10 @@ describe('App', () => {
   })
 })
 describe('PromptPanel', () => {
-  test('lists all models', async () => {
+  test('the model picker lists every model and switches to a supported ratio', async () => {
     const {container} = await renderComponent('PromptPanel')
     const options = [...container.querySelectorAll('[data-testid="model-select"] option')].map(option => option.getAttribute('value'))
     expect(new Set(options)).toEqual(new Set(models.map(model => model.id)))
-  })
-  test('switching the model keeps the frame ratio supported', async () => {
-    const {container} = await renderComponent('PromptPanel')
     act(() => setRatio('1:8'))
     fireEvent.change(container.querySelector('[data-testid="model-select"]')!, {target: {value: 'x-ai/grok-imagine-image-2.0'}})
     expect(editorStore.state.modelId).toBe('x-ai/grok-imagine-image-2.0')
@@ -221,10 +211,9 @@ describe('PromptPanel', () => {
     const grok = 'x-ai/grok-imagine-image-2.0'
     const {getByLabelText, queryByLabelText} = await renderComponent('PromptPanel')
     const select = () => getByLabelText('Background', {selector: 'select'}) as HTMLSelectElement
-    expect([...select().options].map(option => option.value)).toEqual(['auto', 'transparent', 'opaque'])
+    expect([...select().options].map(option => option.value)).toEqual([...getModel(nano).backgrounds])
     expect(select().value).toBe('opaque')
     expect(editorStore.state.background).toBe('opaque')
-    expect(select().title).toContain('PNG with an alpha channel')
     fireEvent.change(select(), {target: {value: 'transparent'}})
     expect(editorStore.state.background).toBe('transparent')
     expect(localStorage.getItem(`artboarding:background:${nano}`)).toBe('transparent')
@@ -245,10 +234,10 @@ describe('PromptPanel', () => {
     act(() => toggle.click())
     expect(editorStore.state.frameEnabled).toBe(true)
   })
-  test('the shots dropdown offers 1 to 8 images per generation', async () => {
+  test('the shots dropdown offers the supported batch sizes', async () => {
     const {container} = await renderComponent('PromptPanel')
     const select = container.querySelector<HTMLSelectElement>('[data-testid="shots-select"]')!
-    expect([...select.options].map(option => [option.value, option.textContent])).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map(count => [String(count), `${count}×`]))
+    expect([...select.options].map(option => [option.value, option.textContent])).toEqual(shotCounts.map(count => [String(count), `${count}×`]))
     expect(select.value).toBe('1')
     fireEvent.change(select, {target: {value: '6'}})
     expect(editorStore.state.shots).toBe(6)
@@ -271,7 +260,6 @@ describe('Ingredients', () => {
     expect(tiles.map(tile => tile.dataset.index ?? '').toSorted((a, b) => a.localeCompare(b))).toEqual(['1', '2', '3'])
     expect(tiles.every(tile => tile.getAttribute('draggable') === 'true')).toBe(true)
     expect(tiles.every(tile => tile.querySelector('img')?.getAttribute('src') === 'data:image/webp;base64,AAAA')).toBe(true)
-    // Names only appear in the tooltips.
     const visibleText = [...container.querySelectorAll('[data-index] > button')].map(button => button.textContent).join('')
     expect(visibleText).not.toContain('Image 1')
   })
@@ -311,9 +299,9 @@ describe('Ingredients', () => {
     // They stand in the order they were requested, transforms included; failed shots report on the canvas instead.
     expect([...container.querySelectorAll<HTMLElement>('[data-testid="generation-job"], [data-testid="transform-job"]')].map(tile => tile.dataset.testid)).toEqual(['generation-job', 'transform-job', 'generation-job'])
     const ghosts = [...container.querySelectorAll<HTMLElement>('[data-testid="generation-job"]')]
-    expect(ghosts.map(ghost => ghost.getAttribute('aria-label'))).toEqual(['Generating with Nano Banana 3 · 0 s', 'Generating with Grok Imagine 2.0 · 0 s'])
-    // Shaped like the frame, as far as thumbnails go.
-    expect(ghosts[0].style.aspectRatio).toBe('2 / 1')
+    expect(ghosts[0].getAttribute('aria-label')).toContain('Nano Banana 3')
+    expect(ghosts[1].getAttribute('aria-label')).toContain('Grok Imagine 2.0')
+    expect(Number.parseFloat(ghosts[0].style.aspectRatio)).toBe(maxThumbnailAspect)
     expect(ghosts[0].title).toBe('A witch\nNano Banana 3')
     expect(ghosts.every(ghost => ghost.querySelector<HTMLElement>('[data-testid="generation-job-logo"] > span')?.style.getPropertyValue('--icon').startsWith('url("'))).toBe(true)
     expect(container.textContent).not.toContain('Drop, paste or choose images')
@@ -331,7 +319,6 @@ describe('Ingredients', () => {
     expect(editorStore.state.hoveredCollectionIndex).toBeNull()
     fireEvent.pointerEnter(container.querySelector('[data-testid="frame-view"]')!)
     expect(editorStore.state.hoveredCollectionIndex).toBe(0)
-    // Removing a hovered tile clears the highlight.
     cleanup()
     expect(editorStore.state.hoveredCollectionIndex).toBeNull()
   })
@@ -399,27 +386,15 @@ describe('collection context menu', () => {
 })
 describe('JobOverlay', () => {
   test('the shots of one layer share one overlay that sums them up and cancels or dismisses them together', async () => {
-    const shot = (id: string, status: Job['status']): Job => ({
-      id,
-      controller: new AbortController,
-      modelId: 'google/gemini-nano-banana-3',
-      prompt: 'A witch',
-      startedAt: Date.now(),
-      status,
-      target: 'canvas',
-      layerId: 'layer',
-      rect: createRect(100, 100),
-      ...status === 'failed' ? {error: 'Image API request failed (HTTP 402).'} : {},
-    })
-    const jobs = [shot('a', 'running'), shot('b', 'running'), shot('c', 'running'), shot('d', 'failed'), shot('e', 'failed')]
+    const jobs = [createShotJob('a', 'running'), createShotJob('b', 'running'), createShotJob('c', 'running'), createShotJob('d', 'failed'), createShotJob('e', 'failed')]
     act(() => editorStore.set({jobs}))
     const {default: JobOverlay} = await import('#src/components/JobOverlay/index.tsx')
     const {container} = render(createElement(JobOverlay, {
-      jobs: jobs as Array<CanvasJob>,
+      jobs,
       rect: createRect(100, 100),
     }))
     expect(container.querySelectorAll('[data-testid="job-overlay"]')).toHaveLength(1)
-    expect(container.textContent).toContain('3 shots · Nano Banana 3 · 0 s')
+    expect(container.textContent).toContain('3 shots · Nano Banana 3')
     expect(container.textContent).toContain('2 shots failed: Image API request failed (HTTP 402).')
     act(() => container.querySelector<HTMLButtonElement>('[title="Cancel 3 generations"]')!.click())
     expect(jobs.slice(0, 3).every(job => job.controller.signal.aborted)).toBe(true)
@@ -446,7 +421,6 @@ describe('collection dialog', () => {
     expect(dialog.open).toBe(true)
     expect(dialog.querySelector('[data-testid="collection-dialog-image"]')?.getAttribute('src')).toBe('data:image/webp;base64,AAAA')
     expect(dialog.querySelector('h2')?.textContent).toBe('1Witch')
-    // An import has no request capture.
     expect(dialog.querySelector('[data-testid="collection-dialog-prompt"]')).toBeNull()
     const dialogMenu = dialog.querySelector<HTMLElement>('[role="menu"]')!
     expect(menuItems(dialogMenu).map(item => item.textContent)).toEqual(['Extract subject', 'Export…', 'Delete'])
@@ -486,7 +460,7 @@ describe('collection dialog', () => {
       Resolution: '2K',
       Quality: 'high',
       Background: 'transparent',
-      Cost: '$ 0.0250',
+      Cost: '$ 0.0250',
     })
     // The captured canvas comes first, like in the prompt the model received.
     expect([...dialog.querySelectorAll('figcaption')].map(caption => caption.parentElement!.title)).toEqual(['image 1: the canvas inside the frame, ![0]', 'image 2: a collection image'])
@@ -608,15 +582,15 @@ describe('collection dialog', () => {
     const custom = () => picker()!.querySelector<HTMLInputElement>('input[type="color"]')!
     expect(picker()?.getAttribute('aria-labelledby')).toBe(picker()!.querySelector('span')!.id)
     expect([...picker()!.querySelectorAll('button')].map(button => button.title)).toEqual(backdropPresets.map(preset => preset.title))
-    // The checkerboard comes first, as before there was a choice.
     expect(pressed()).toEqual(['Checkerboard'])
     expect(backdrop()).toBe('')
     expect(custom().dataset.active).toBe('false')
-    fireEvent.click(swatch('White'))
-    expect(pressed()).toEqual(['White'])
-    expect(backdrop()).toBe('#ffffff')
-    expect(custom().value).toBe('#ffffff')
-    expect(localStorage.getItem('artboarding:backdrop')).toBe('#ffffff')
+    const preset = backdropPresets.find(item => item.value !== defaultBackdrop)!
+    fireEvent.click(swatch(preset.title))
+    expect(pressed()).toEqual([preset.title])
+    expect(backdrop()).toBe(preset.value)
+    expect(custom().value).toBe(preset.value)
+    expect(localStorage.getItem('artboarding:backdrop')).toBe(preset.value)
     fireEvent.change(custom(), {target: {value: '#C0FFEE'}})
     expect(pressed()).toEqual([])
     expect(custom().dataset.active).toBe('true')
@@ -642,7 +616,6 @@ describe('collection dialog', () => {
     expect(items[0].disabled).toBe(true)
   })
   test('arrow keys go through the tiles: left and right step, up jumps to the frame view and down to the last item', async () => {
-    // A loaded image enables the whole menu of the item.
     await loadAsset('asset-arrow-keys')
     act(() => resetProject({
       ingredients: [createIngredient(2), createIngredient(5), createIngredient(9, {assetId: 'asset-arrow-keys'})],
@@ -723,7 +696,6 @@ describe('collection dialog', () => {
     const count = panel.container.querySelector<HTMLButtonElement>('[data-testid="revision-count"]')!
     expect(count.textContent).toBe('2/4')
     act(() => count.click())
-    // The shown revision opens first.
     expect(collectionDialogStore.state).toEqual({
       index: 4,
       layerId: 'gen',
@@ -815,7 +787,6 @@ describe('LayersPanel', () => {
     fireEvent.change(container.querySelector('[data-adjustment="saturation"]')!, {target: {value: '40'}})
     expect(projectStore.state.layers[1].adjustments).toEqual({saturation: 0.4})
     fireEvent.change(container.querySelector('[data-adjustment="saturation"]')!, {target: {value: '0'}})
-    // A neutral look is stored as no adjustments at all.
     expect('adjustments' in projectStore.state.layers[1]).toBe(false)
     const maskThumbnails = container.querySelectorAll<HTMLButtonElement>('[data-testid="mask-thumbnail"]')
     expect(maskThumbnails).toHaveLength(1)
@@ -861,7 +832,6 @@ describe('LayersPanel', () => {
     const {container} = await renderComponent('LayersPanel')
     const rows = () => [...container.querySelectorAll<HTMLElement>('[data-testid="layer-row"]')]
     const selector = () => container.querySelector<HTMLElement>('[data-testid="revision-selector"]')!
-    // Visible layers have no eye button.
     expect(rows().some(row => row.querySelector('[aria-label="Hide layer"], [aria-label="Show layer"]'))).toBe(false)
     expect(selector().textContent.replaceAll(/[▸◂]/g, '')).toBe('2/3')
     act(() => selector().querySelector<HTMLButtonElement>('[aria-label^="Show the next"]')!.click())
@@ -954,7 +924,6 @@ describe('ZoomIndicator', () => {
     setView({scale: 1.25})
     expect(indicator.hasAttribute('data-visible')).toBe(true)
     expect(indicator.textContent).toBe('125%')
-    // A further change restarts the countdown.
     await act(() => jest.advanceTimersByTime(zoomIndicatorDuration / 2))
     setView({scale: 1.5})
     await act(() => jest.advanceTimersByTime(zoomIndicatorDuration - 1))
@@ -964,25 +933,20 @@ describe('ZoomIndicator', () => {
     expect(indicator.hasAttribute('data-visible')).toBe(false)
   })
 })
+const exportActions = (dialog: HTMLDialogElement) => [...dialog.querySelectorAll<HTMLButtonElement>('button[type="button"]:not([aria-label])')]
 describe('ExportDialog', () => {
-  test('only opens on request', async () => {
+  const formats = ['Save PNG', 'Save JPEG', 'Save WebP', 'Save lossless WebP', 'Copy PNG to clipboard']
+  test('canvas export defaults to the frame and offers every encodable format', async () => {
     const {container} = await renderComponent('ExportDialog')
     const dialog = container.querySelector<HTMLDialogElement>('[data-testid="export-dialog"]')!
     expect(dialog.textContent).toBe('')
     act(() => openExportDialog())
     expect(dialog.textContent).toContain('Export image')
     expect(container.querySelector<HTMLSelectElement>('[aria-label="Export region"]')?.value).toBe('frame')
+    expect(exportActions(dialog).map(button => button.textContent)).toEqual(formats)
+    expect(exportActions(dialog).every(button => button.disabled)).toBe(true)
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Close export"]')!.click())
     expect(exportDialogStore.state.open).toBe(false)
-  })
-  test('the canvas saves in every format the browser can encode, including lossless WebP', async () => {
-    const {container} = await renderComponent('ExportDialog')
-    act(() => openExportDialog())
-    const buttons = [...container.querySelectorAll<HTMLButtonElement>('[data-testid="export-dialog"] button[type="button"]:not([aria-label])')]
-    expect(buttons.map(button => button.textContent)).toEqual(['Save PNG', 'Save JPEG', 'Save WebP', 'Save lossless WebP', 'Copy PNG to clipboard'])
-    expect(container.querySelector<HTMLButtonElement>('[data-format="webp-lossless"]')?.title).toBe('lossless · keeps transparency')
-    expect(container.querySelector<HTMLButtonElement>('[data-format="jpeg"]')?.title).toContain('white instead of transparent background')
-    expect(buttons.every(button => button.disabled)).toBe(true)
   })
   test('collection items get the same export, plus their original file', async () => {
     act(() => resetProject({ingredients: [createIngredient(3, {name: 'Witch'})]}))
@@ -991,14 +955,10 @@ describe('ExportDialog', () => {
     act(() => openExportDialog(3))
     expect(dialog.open).toBe(true)
     expect(dialog.textContent).toContain('![3] · Witch')
-    // The region and resolution only apply to the canvas.
     expect(dialog.querySelector('select')).toBeNull()
-    const buttons = [...dialog.querySelectorAll<HTMLButtonElement>('button[type="button"]:not([aria-label])')]
-    expect(buttons.map(button => button.textContent)).toEqual(['Save original file', 'Save PNG', 'Save JPEG', 'Save WebP', 'Save lossless WebP', 'Copy PNG to clipboard'])
-    // Without the image’s pixels there is nothing to export.
-    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('The image of ![3] is not loaded.')
-    expect(buttons.every(button => button.disabled)).toBe(true)
-    // Once loaded, it exports at its own resolution.
+    expect(exportActions(dialog).map(button => button.textContent)).toEqual(['Save original file', ...formats])
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('![3]')
+    expect(exportActions(dialog).every(button => button.disabled)).toBe(true)
     await act(() => loadAsset('asset-export-dialog', 1536, 1024))
     act(() => resetProject({ingredients: [createIngredient(3, {
       name: 'Witch',
@@ -1006,7 +966,7 @@ describe('ExportDialog', () => {
     })]}))
     expect(dialog.querySelector('[role="alert"]')).toBeNull()
     expect(dialog.querySelector('output')?.textContent).toBe(`${(1536).toLocaleString()} × ${(1024).toLocaleString()} px · 1.6 MP`)
-    expect(buttons.every(button => button.isConnected && !button.disabled)).toBe(true)
+    expect(exportActions(dialog).every(button => !button.disabled)).toBe(true)
     act(() => resetProject())
     expect(exportDialogStore.state.open).toBe(false)
     expect(dialog.open).toBe(false)

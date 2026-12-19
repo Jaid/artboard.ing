@@ -15,11 +15,9 @@ export const getIngredientOrientation = (ingredient: Pick<Ingredient, 'flip' | '
   flip: ingredient.flip ?? 'none',
 })
 
-/** the original image of a collection entry, before any rotation or flip */
 export const getSourceAssetId = (ingredient: Pick<Ingredient, 'assetId' | 'sourceAssetId'>) => ingredient.sourceAssetId ?? ingredient.assetId
 
-/** the image a collection entry shows in a given orientation */
-export type OrientedImage = {
+type OrientedImage = {
   assetId: string
   thumbnail: string
 }
@@ -30,7 +28,6 @@ const withoutAlignment = <Value extends {alignment?: unknown}>(value: Value): Va
   return next
 }
 /**
- * The layer with every use of one image replaced by another.
  * A quarter turn turns the layer rect around its center, so the image keeps its proportions; registrations of the old image no longer apply.
  */
 const withReplacedAsset = (layer: Layer, from: string, to: string, swap: boolean): Layer => {
@@ -55,7 +52,6 @@ const withReplacedAsset = (layer: Layer, from: string, to: string, swap: boolean
 }
 
 /**
- * The document with a collection entry shown in another orientation, together with every layer that shows its image or keeps it as a revision.
  * Nothing changes if the entry is gone or now stands for another original image.
  */
 export function withIngredientOrientation(document: ProjectDocument, ingredientId: string, sourceAssetId: string, orientation: Orientation, image: OrientedImage): ProjectDocument {
@@ -145,9 +141,7 @@ const setPending = (id: string, orientation?: Orientation) => orientationStore.s
   }
   return {pending}
 })
-
-/** the orientation a collection entry has or is about to have */
-export const getShownOrientation = (ingredient: Ingredient) => orientationStore.state.pending.get(ingredient.id) ?? getIngredientOrientation(ingredient)
+const getShownOrientation = (ingredient: Ingredient) => orientationStore.state.pending.get(ingredient.id) ?? getIngredientOrientation(ingredient)
 
 /**
  * Rotates or flips a collection entry relative to its original image, as one undo step.

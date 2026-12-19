@@ -12,7 +12,7 @@ import snapshot from './catalog.json'
 import {defaultInputLimits, mergeInputLimits} from './inputLimits.ts'
 import {findModelTraits} from './modelTraits.ts'
 
-export type Capability = {
+type Capability = {
   max: number
   /** for input_references: the most pixels a single image may have */
   max_pixels?: number
@@ -20,16 +20,15 @@ export type Capability = {
   /** for input_references: the fewest pixels the shorter edge of an image may have */
   min_edge?: number
   type: 'range'
-} | {type: 'boolean'} | {
+} | {
   type: 'enum'
   values: Array<string>
 }
-export type ImageCatalogEntry = {
+type ImageCatalogEntry = {
   id: string
-  name: string
-  supported_parameters: Record<string, Capability>
+  supported_parameters: Partial<Record<string, Capability>>
 }
-export const requestedModelIds: ReadonlyArray<string> = snapshot.data.map(row => row.id)
+const requestedModelIds = new Set(snapshot.data.map(row => row.id))
 const titles: Record<string, string> = {
   'google/gemini-3.1-flash-lite-image': 'Gemini Flash Lite',
   'black-forest-labs/flux-3-1-image': 'Flux 3.1',
@@ -47,11 +46,12 @@ export function parseImageCatalog(value: unknown): Array<ImageCatalogEntry> {
   }
   const entries: Array<ImageCatalogEntry> = []
   for (const row of value.data) {
-    if (!isRecord(row) || typeof row.id !== 'string' || !requestedModelIds.includes(row.id) || !isRecord(row.supported_parameters)) {
+    if (!isRecord(row) || typeof row.id !== 'string' || !requestedModelIds.has(row.id) || !isRecord(row.supported_parameters)) {
       continue
     }
-    const supported_parameters: Record<string, Capability> = {}
-    for (const [key, cap] of Object.entries(row.supported_parameters)) {
+    const supported_parameters: ImageCatalogEntry['supported_parameters'] = {}
+    for (const key of ['aspect_ratio', 'background', 'input_references', 'quality', 'resolution']) {
+      const cap = row.supported_parameters[key]
       if (!isRecord(cap)) {
         continue
       }
@@ -68,17 +68,14 @@ export function parseImageCatalog(value: unknown): Array<ImageCatalogEntry> {
           ...isPositive(cap.max_pixels) ? {max_pixels: cap.max_pixels} : {},
           ...isPositive(cap.min_edge) ? {min_edge: cap.min_edge} : {},
         }
-      } else if (cap.type === 'boolean') {
-        supported_parameters[key] = {type: 'boolean'}
       }
     }
-    const ratio = supported_parameters.aspect_ratio as Capability | undefined
+    const ratio = supported_parameters.aspect_ratio
     if (ratio?.type !== 'enum' || !ratio.values.some(isRatioString)) {
       continue
     }
     entries.push({
       id: row.id,
-      name: typeof row.name === 'string' ? row.name : row.id,
       supported_parameters,
     })
   }
@@ -88,18 +85,18 @@ export function parseImageCatalog(value: unknown): Array<ImageCatalogEntry> {
   return entries
 }
 
-let catalog = new Map(parseImageCatalog(snapshot).map(row => [row.id, row]))
+const bundled = new Map(parseImageCatalog(snapshot).map(row => [row.id, row]))
+const live = new Map<string, ImageCatalogEntry>
+const capabilities = (id: string) => (live.get(id) ?? bundled.get(id))?.supported_parameters
 export const catalogStore = new Store({
   source: 'snapshot',
   updatedAt: snapshot.retrievedAt,
   error: '',
-  revision: 0,
 })
 const values = (id: string, key: string) => {
-  const cap = catalog.get(id)?.supported_parameters[key]
+  const cap = capabilities(id)?.[key]
   return cap?.type === 'enum' ? cap.values : []
 }
-/** vendor, title and icon of a model apply everywhere */
 const getTraits = (model: ImageModel): ModelTraits | undefined => findModelTraits(model.shortId)
 /** ratios, controls and hooks only describe what ai_endpoint serves, so they are ignored for OpenRouter */
 const getEndpointTraits = (model: ImageModel) => (queryParameters.ai_endpoint ? getTraits(model) : undefined)
@@ -110,7 +107,7 @@ class CatalogImageModel extends ImageModel {
   get aspectRatios(): ReadonlyArray<RatioString> {
     return getEndpointTraits(this)?.ratios ?? values(this.id, 'aspect_ratio').filter(isRatioString)
   }
-  /** OpenRouter only: CLIProxyAPI drops a background from chat completions’ image_config as well as from its images endpoints (checked on 2026-12-17), so ai_endpoint offers none. */
+  /** CLIProxyAPI drops background on both chat and image requests. */
   get backgrounds(): ReadonlyArray<string> {
     return queryParameters.ai_endpoint ? [] : values(this.id, 'background')
   }
@@ -119,18 +116,18 @@ class CatalogImageModel extends ImageModel {
   }
   /** Where discovery declares limits for single images, they win over the documented ones from the traits. */
   override get inputLimits(): InputImageLimits {
-    const cap = catalog.get(this.id)?.supported_parameters.input_references
+    const cap = capabilities(this.id)?.input_references
     return mergeInputLimits(defaultInputLimits, getTraits(this)?.inputs, cap?.type === 'range' ? {
       maxPixels: cap.max_pixels,
       minEdge: cap.min_edge,
     } : undefined)
   }
   get maxReferences(): number {
-    const cap = catalog.get(this.id)?.supported_parameters.input_references
+    const cap = capabilities(this.id)?.input_references
     return getEndpointTraits(this)?.maxReferences ?? (cap?.type === 'range' ? Math.max(0, Math.floor(cap.max)) : 0)
   }
   get note() {
-    return `${catalogStore.state.source === 'live' ? 'Live Image API' : 'Bundled capability snapshot'} · up to ${this.maxReferences} reference images`
+    return `${live.has(this.id) ? 'Live Image API' : 'Bundled capability snapshot'} · up to ${this.maxReferences} reference images`
   }
   get qualities(): ReadonlyArray<string> {
     return getEndpointTraits(this)?.controls?.quality ?? values(this.id, 'quality')
@@ -193,8 +190,13 @@ class CustomImageModel extends ImageModel {
 const matchesId = (model: ImageModel, id: string) => model.id === id || model.shortId === id
 const findIn = (candidates: ReadonlyArray<ImageModel>, id: string) => candidates.find(model => matchesId(model, id))
 /** IDs from the models parameter that the catalog lacks become custom models, just like model_id */
-const listedCustomIds = queryParameters.models.filter(id => !findIn(catalogModels, id))
-export const customModels: ReadonlyArray<ImageModel> = [...new Set([...customModelIds, ...listedCustomIds])].map(id => new CustomImageModel(id, findIn(catalogModels, id)))
+const customIds = new Set(customModelIds)
+for (const id of queryParameters.models) {
+  if (!findIn(catalogModels, id)) {
+    customIds.add(id)
+  }
+}
+const customModels = Array.from(customIds, id => new CustomImageModel(id, findIn(catalogModels, id)))
 /**
  * Limits the available models to the listed IDs, in their order, after the model_id models.
  *
@@ -204,18 +206,24 @@ export const pickListedModels = (available: ReadonlyArray<ImageModel>, listedIds
   if (!listedIds.length) {
     return available
   }
-  const listed = listedIds.map(id => findIn(available, id)).filter(model => model !== undefined)
-  return [...new Set([...pinned, ...listed])]
+  const picked = new Set(pinned)
+  for (const id of listedIds) {
+    const model = findIn(available, id)
+    if (model) {
+      picked.add(model)
+    }
+  }
+  return [...picked]
 }
 /** custom models come first, so they win over a catalog model whose short ID they share */
-export const models: ReadonlyArray<ImageModel> = pickListedModels([...customModels, ...catalogModels], queryParameters.models, customModels.filter(model => customModelIds.includes(model.id)))
-export const defaultModelId = 'google/gemini-nano-banana-3'
-export const defaultModel = (queryParameters.models.length ? models[0] : customModels.at(0)) ?? models.find(model => model.id === defaultModelId) ?? models[0]
+const availableModels = [...customModels, ...catalogModels]
+export const models = pickListedModels(availableModels, queryParameters.models, customModels.filter(model => customModelIds.includes(model.id)))
+export const defaultModel = queryParameters.models.length || customModelIds.length ? models[0] : findIn(models, 'google/gemini-nano-banana-3') ?? models[0]
 export const findModel = (id: unknown) => (typeof id === 'string' ? findIn(models, id.trim()) : undefined)
 export const getModel = (id: unknown): ImageModel => findModel(id) ?? defaultModel
-/** title and icon of any model ID, also one that is no longer offered, like a model of an earlier generation that the models parameter now leaves out */
+/** A request capture can name a model outside the current picker. */
 export const describeModel = (id: string): Pick<ImageModel, 'icon' | 'title'> => {
-  const model = findIn([...customModels, ...catalogModels], id)
+  const model = findIn(availableModels, id)
   if (model) {
     return model
   }
@@ -225,27 +233,30 @@ export const describeModel = (id: string): Pick<ImageModel, 'icon' | 'title'> =>
     icon: traits?.icon,
   }
 }
-export function applyImageCatalog(value: unknown) {
-  const entries = parseImageCatalog(value)
-  // Retain explicitly labeled snapshot records for models temporarily missing from discovery.
-  catalog = new Map([...catalog, ...entries.map(row => [row.id, row] as const)])
-  const now = new Date
-  catalogStore.set(state => ({
-    source: 'live',
-    updatedAt: now.toISOString(),
-    error: entries.length < catalogModels.length ? 'Some models are using bundled capabilities.' : '',
-    revision: state.revision + 1,
-  }))
-}
 export async function refreshImageCatalog() {
   try {
     const response = await fetch(`${queryParameters.openrouter_host}/api/v1/images/models`, {signal: AbortSignal.timeout(12_000)})
     if (!response.ok) {
       throw new Error(`Image catalog returned HTTP ${response.status}.`)
     }
-    applyImageCatalog(await response.json())
+    const entries = parseImageCatalog(await response.json())
+    live.clear()
+    for (const entry of entries) {
+      live.set(entry.id, entry)
+    }
+    const now = new Date
+    catalogStore.set({
+      source: 'live',
+      updatedAt: now.toISOString(),
+      error: live.size < bundled.size ? 'Some models are using bundled capabilities.' : '',
+    })
   } catch {
-    catalogStore.set({error: 'Live discovery is unavailable; using the dated capability snapshot.'})
+    live.clear()
+    catalogStore.set({
+      source: 'snapshot',
+      updatedAt: snapshot.retrievedAt,
+      error: 'Live discovery is unavailable; using the bundled capabilities.',
+    })
   }
 }
 

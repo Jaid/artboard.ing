@@ -4,10 +4,10 @@ export type DecodedImage = Size & {
   bitmap: ImageBitmap
 }
 
-export type ImageFormat = 'jpeg' | 'png' | 'webp'
+type ImageFormat = 'jpeg' | 'png' | 'webp'
 
 /** formats every image endpoint takes; imports in them keep their original bytes, which can then be sent as they are */
-export const upstreamMediaTypes: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp'])
+const upstreamMediaTypes: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const extensionMediaTypes: Record<string, string> = {
   avif: 'image/avif',
   bmp: 'image/bmp',
@@ -25,9 +25,8 @@ const extensionMediaTypes: Record<string, string> = {
   tiff: 'image/tiff',
   webp: 'image/webp',
 }
-
 /** Some platforms report an empty MIME type for newer formats like JXL, so the extension serves as fallback. */
-export const getMediaType = (file: Blob & {name?: string}) => {
+const getMediaType = (file: Blob & {name?: string}) => {
   if (file.type) {
     return file.type
   }
@@ -38,11 +37,10 @@ export const getMediaType = (file: Blob & {name?: string}) => {
 export const looksLikeImage = (file: Blob & {name?: string}) => getMediaType(file).startsWith('image/')
 
 export const MAX_EDGE = 16_384
-/** 8192², the budget Nano Banana 3 renders 8K in, like 10,880 × 6,120 px for 16:9, so those answers keep their very bytes; also 16,384 × 4,096 px */
+/** 8192² covers Nano Banana 3’s 8K outputs, including 10 880 × 6120 px at 16:9. */
 export const MAX_PIXELS = 67_108_864
-/** WebP cannot store images with an edge beyond this */
 export const MAX_WEBP_EDGE = 16_383
-export function validateDimensions(width: number, height: number) {
+function validateDimensions(width: number, height: number) {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 || width > MAX_EDGE || height > MAX_EDGE || width * height > MAX_PIXELS) {
     throw new Error('This image exceeds the 67-megapixel or 16,384-pixel edge limit. Choose a smaller export scale or frame.')
   }
@@ -113,13 +111,7 @@ const rasterizeSvg = async (blob: Blob) => {
   }
 }
 const decodeBitmap = (blob: Blob) => (blob.type === 'image/svg+xml' ? rasterizeSvg(blob) : createImageBitmap(blob))
-
-/**
- * Decodes an image of the project, refusing one beyond the decoding limits.
- * There is no limit on the file size: the pixels decide the memory a bitmap takes, and an uncompressed 67-megapixel image alone has 268 mb.
- */
-export const decodeImage = async (blob: Blob): Promise<DecodedImage> => {
-  const bitmap = await decodeBitmap(blob)
+const checkedImage = (bitmap: ImageBitmap): DecodedImage => {
   try {
     validateDimensions(bitmap.width, bitmap.height)
   } catch (error) {
@@ -132,6 +124,8 @@ export const decodeImage = async (blob: Blob): Promise<DecodedImage> => {
     height: bitmap.height,
   }
 }
+
+export const decodeImage = async (blob: Blob) => checkedImage(await decodeBitmap(blob))
 
 export const encodeCanvas = (canvas: OffscreenCanvas, format: ImageFormat = 'png', quality?: number) => canvas.convertToBlob({
   type: `image/${format}`,
@@ -177,20 +171,9 @@ export const normalizeImage = async (file: Blob & {name?: string}) => {
   const bitmap = await decodeBitmap(typed)
   const size = fitWithinLimits(bitmap)
   if (upstreamMediaTypes.has(mediaType) && size.width === bitmap.width && size.height === bitmap.height) {
-    try {
-      validateDimensions(bitmap.width, bitmap.height)
-    } catch (error) {
-      bitmap.close()
-      throw error
-    }
-    const decoded: DecodedImage = {
-      bitmap,
-      width: bitmap.width,
-      height: bitmap.height,
-    }
     return {
       blob: typed,
-      decoded,
+      decoded: checkedImage(bitmap),
     }
   }
   let blob: Blob

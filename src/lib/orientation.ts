@@ -84,7 +84,7 @@ export const swapsAxes = (orientation: Orientation) => getSymmetry(orientation).
 
 export const isSameOrientation = (a: Orientation, b: Orientation) => a.rotation === b.rotation && a.flip === b.flip
 
-export type PixelTransform = Size & {
+type PixelTransform = Size & {
   /** canvas transform from source pixels to oriented pixels as [a, b, c, d, e, f], with exact integers only */
   matrix: [number, number, number, number, number, number]
 }
@@ -116,7 +116,6 @@ export const getPixelTransform = (size: Size, symmetry: Symmetry): PixelTransfor
   }
 }
 
-/** the rect turned by a quarter turn around its center */
 export const swapRectAxes = (rect: Rect): Rect => ({
   x: rect.x + (rect.width - rect.height) / 2,
   y: rect.y + (rect.height - rect.width) / 2,

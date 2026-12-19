@@ -52,7 +52,6 @@ export default function ContextMenu() {
       }
     }
   }, [menu.open])
-  // An item removed while its menu is open leaves nothing to act on.
   const collection = menu.collectionIndex !== null
   const stale = collection && menu.collectionIndex !== 0 && !collectionItemExists
   useEffect(() => {
@@ -81,9 +80,9 @@ export default function ContextMenu() {
           frameEnabled: true,
         })
       })}
-      {layer.kind === 'generated' && layer.evidence && button(shots > 1 ? `Reroll ${shots}×` : 'Reroll', () => reroll(layer.id))}
+      {layer.kind === 'generated' && button(shots > 1 ? `Reroll ${shots}×` : 'Reroll', () => reroll(layer.id))}
       {button('Use as prompt reference', async () => {
-        const ingredient = await referenceAsset(layer.assetId, layer.name, layer.kind, layer.evidence)
+        const ingredient = await referenceAsset(layer.assetId, layer.name, layer.evidence ?? 'import')
         insertIntoPrompt(`![${ingredient.index}]`)
       })}
       {button(getTransformLabel(layer), () => {

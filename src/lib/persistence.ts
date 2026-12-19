@@ -3,16 +3,16 @@ import type {DBSchema, IDBPDatabase} from 'idb'
 
 import {openDB} from 'idb'
 
-export type StoredAsset = {
-  blob: Blob
-  id: string
-}
 export type PersistedEditorState = Pick<EditorState, 'background' | 'demoMode' | 'exportMode' | 'exportScale' | 'frame' | 'frameEnabled' | 'layersPanelOpen' | 'modelId' | 'prompt' | 'quality' | 'ratio' | 'resolution' | 'shots' | 'view'>
 export type StoredProject = {
   document: ProjectDocument
   editor: PersistedEditorState
   savedAt: number
   version: 1
+}
+type StoredAsset = {
+  blob: Blob
+  id: string
 }
 interface Database extends DBSchema {
   assets: {

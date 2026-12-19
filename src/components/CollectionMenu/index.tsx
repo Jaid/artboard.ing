@@ -20,7 +20,7 @@ type Props = Omit<ComponentProps<typeof Menu>, 'children'> & {
   index: number
 }
 
-/** The actions of a collection tile, shared by its context menu and its dialog. Nothing is shown for an entry that no longer exists. */
+/** actions shared by a tile’s context menu and its details dialog */
 export default function CollectionMenu({index, ...props}: Props) {
   const ingredient = useStore(projectStore, state => (index ? state.ingredients.find(item => item.index === index) : undefined))
   const hasArtwork = useStore(projectStore, state => state.layers.some(item => item.visible))
@@ -42,7 +42,7 @@ export default function CollectionMenu({index, ...props}: Props) {
   </Menu>
 }
 
-/** Transform presets for a collection image. They ignore the prompt input and use the selected model, resolution, quality and ratio; each result becomes a new collection item. */
+/** Transforms ignore the prompt and use the current model settings. Each result gets its own collection item. */
 function TransformItems({ingredient}: {ingredient: Ingredient}) {
   const available = Boolean(useAsset(ingredient.assetId))
   const model = useStore(editorStore, state => getModel(state.modelId))
@@ -54,7 +54,7 @@ function TransformItems({ingredient}: {ingredient: Ingredient}) {
     {transformPresets.map(preset => <MenuItem key={preset.id} data-preset={preset.id} disabled={!available || !acceptsImages} title={acceptsImages ? `${preset.prompt}\n${settings}` : `${model.title} does not accept input images.`} onSelect={() => transformIngredient(ingredient.id, preset.id)}>{preset.title}</MenuItem>)}
   </MenuGroup>
 }
-/** Rotation and flip of a collection image. The menu stays open, so both can be set one after the other. */
+/** Keep the menu open so rotation and flip can be set together. */
 function OrientationRows({ingredient}: {ingredient: Ingredient}) {
   const pending = useStore(orientationStore, state => state.pending.get(ingredient.id))
   const shown = pending ?? getIngredientOrientation(ingredient)

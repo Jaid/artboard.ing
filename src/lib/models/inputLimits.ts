@@ -17,7 +17,7 @@ export type InputImageLimits = {
 /**
  * limits that every provider behind the catalog honors, as of 2026-12-17
  *
- * OpenRouter refuses a request whose images exceed 30 MB together (“Downloaded image content cannot exceed 30MB”), and xAI takes at most 20 MiB per image. Neither OpenRouter nor the providers documents a resolution limit for most models, so the decoding limits of the app apply.
+ * OpenRouter refuses a request whose images exceed 30 MB together (“Downloaded image content cannot exceed 30MB”), and xAI takes at most 20 MiB per image. Where the provider specifies no resolution limits, the app’s decoding limits apply.
  */
 export const defaultInputLimits: InputImageLimits = {
   maxBytes: 20_000_000,

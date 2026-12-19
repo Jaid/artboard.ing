@@ -155,11 +155,7 @@ function TransformFields({layer}: {layer: Layer}) {
     <label className={css.checkbox}><input checked={locked} type='checkbox' onChange={event => setLocked(event.currentTarget.checked)} />Lock ratio</label>
   </div>
 }
-/** the model that generated the shown revision */
-function GenerationModel({modelId}: {modelId?: string}) {
-  if (!modelId) {
-    return 'generation'
-  }
+function GenerationModel({modelId}: {modelId: string}) {
   const model = describeModel(modelId)
   return <><ModelIcon icon={model.icon} size={10} /><span className={css.modelTitle} title={`Generated with ${model.title}`}>{model.title}</span></>
 }
@@ -243,7 +239,7 @@ function LayerRow({layer, background, selected}: {
             }
           }}
         /> : <button className={css.name} title={`${layer.name} · double-click to rename`} type='button' onClick={chooseImage} onDoubleClick={() => setRenaming(true)}>{layer.name}</button>}
-        <span className={css.subtitle}>{layer.kind === 'generated' ? <GenerationModel modelId={layer.modelId ?? layer.evidence?.modelId} /> : 'import'}{revisionCount > 1 && <RevisionSelector highlighted={revisionHighlighted} layer={layer} />}{rerolling && ' · rerolling…'}{background && ' · base'}{layer.evidence?.demo && ' · demo'}{getActiveAlignment(layer) && ' · aligned'}{layer.opacity !== undefined && ` · ${Math.round(layer.opacity * 100)}%`}{layer.adjustments && ' · adjusted'}</span>
+        <span className={css.subtitle}>{layer.kind === 'generated' ? <GenerationModel modelId={layer.evidence.modelId} /> : 'import'}{revisionCount > 1 && <RevisionSelector highlighted={revisionHighlighted} layer={layer} />}{rerolling && ' · rerolling…'}{background && ' · base'}{layer.evidence?.demo && ' · demo'}{getActiveAlignment(layer) && ' · aligned'}{layer.opacity !== undefined && ` · ${Math.round(layer.opacity * 100)}%`}{layer.adjustments && ' · adjusted'}</span>
       </div>
       {/* Hiding lives in the context menu; a hidden layer keeps a quick way back. */}
       {!layer.visible && <IconButton className={css.show} icon={EyeOff} size={14} title='Show layer' onClick={() => updateLayer(layer.id, {visible: true})} />}

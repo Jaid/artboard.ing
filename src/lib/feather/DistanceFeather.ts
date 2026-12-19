@@ -3,7 +3,7 @@ import type {FeatherShape} from './base/FeatherMethod.ts'
 import {FeatherMethod, roundedBoxDistance, smoothstep} from './base/FeatherMethod.ts'
 
 /**
- * The original method: smoothstep over the exact signed distance to the mask edge.
+ * smoothstep over the exact signed distance to the mask edge
  *
  * Its depth contours are inward offsets of the mask, so they keep sharp corners. That leaves a visible diagonal crease at every corner whose radius is smaller than the feather, and a ridge along the center line when the feather spans the whole mask.
  */

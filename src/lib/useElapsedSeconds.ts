@@ -1,6 +1,5 @@
 import {useEffect, useState} from 'react'
 
-/** whole seconds since a timestamp, ticking while active */
 export const useElapsedSeconds = (since: number, active: boolean) => {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {

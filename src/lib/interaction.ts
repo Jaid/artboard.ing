@@ -99,7 +99,7 @@ export const moveRectWithSnapping = (start: Rect, delta: Point, targets: SnapTar
   }
 }
 
-export type ResizeOptions = {
+type ResizeOptions = {
   /** width / height */
   aspect: number
   corner: Corner

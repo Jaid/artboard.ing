@@ -12,7 +12,13 @@ import {getModelSettings, saveModelSettings} from './models/settings.ts'
 import {collectDocumentAssetIds, parseEditor, parseProjectDocument} from './projectSchema.ts'
 import {editorStore, projectStore} from './state.ts'
 
-/** Local, user-initiated project export. Credentials are not part of either serialized state type. */
+const maxProjectBytes = 200_000_000
+const checkProjectSize = (file: Blob) => {
+  if (file.size > maxProjectBytes) {
+    throw new Error('Portable projects cannot exceed 200 mb.')
+  }
+}
+
 export async function serializeProject(): Promise<string> {
   const document = projectStore.state
   const editor = getPersistedEditorState()
@@ -31,17 +37,13 @@ export async function serializeProject(): Promise<string> {
 }
 export async function savePortableProject() {
   const blob = new Blob([await serializeProject()], {type: 'application/json'})
-  if (blob.size > 200_000_000) {
-    throw new Error('This project exceeds the 200 mb portable-file limit. Export a smaller workspace.')
-  }
+  checkProjectSize(blob)
   downloadBlob(blob, createFileName('artboarding'))
 }
 
 /** Validate and decode a user-selected file before replacing the workspace. Incoming asset IDs are remapped. */
-export async function openPortableProject(file: Blob | File) {
-  if (file.size > 200_000_000) {
-    throw new Error('Project files must be smaller than 200 mb.')
-  }
+export async function openPortableProject(file: Blob) {
+  checkProjectSize(file)
   const startingDocument = projectStore.state
   const startingPrompt = editorStore.state.prompt
   const unchanged = () => projectStore.state === startingDocument && editorStore.state.prompt === startingPrompt
@@ -73,9 +75,6 @@ export async function openPortableProject(file: Blob | File) {
       const url = raw.get(oldId)!
       const comma = url.indexOf(',')
       const bytes = Uint8Array.fromBase64(url.slice(comma + 1))
-      if (bytes.byteLength > 40_000_000) {
-        throw new Error('A project image exceeds the 40 mb source limit.')
-      }
       const blob = new Blob([bytes], {type: url.slice(5, url.indexOf(';'))})
       staged.push({
         oldId,
@@ -84,17 +83,14 @@ export async function openPortableProject(file: Blob | File) {
         decoded: await decodeImage(blob),
       })
     }
+    if (!unchanged()) {
+      throw new Error('The workspace changed while the project was opening. Your edits were preserved; open the file again when ready.')
+    }
   } catch (error) {
     for (const entry of staged) {
       entry.decoded.bitmap.close()
     }
     throw error
-  }
-  if (!unchanged()) {
-    for (const entry of staged) {
-      entry.decoded.bitmap.close()
-    }
-    throw new Error('The workspace changed while the project was opening. Your edits were preserved; open the file again when ready.')
   }
   const remap = new Map(staged.map(entry => [entry.oldId, entry.id]))
   // A generation’s layer and collection entry share one capture, which keeps sharing its new ID.
@@ -106,25 +102,25 @@ export async function openPortableProject(file: Blob | File) {
     canvasAssetId: evidence.canvasAssetId ? remap.get(evidence.canvasAssetId)! : undefined,
     referenceAssetIds: evidence.referenceAssetIds.map(id => remap.get(id)!),
   })
+  const remapImage = <Image extends {
+    assetId: string
+    evidence?: IngredientEvidence
+  }>(image: Image): Image => ({
+    ...image,
+    assetId: remap.get(image.assetId)!,
+    ...image.evidence ? {evidence: remapEvidence(image.evidence)} : {},
+  })
   const newDocument: ProjectDocument = {
     nextIngredientIndex: document.nextIngredientIndex,
     ingredients: document.ingredients.map(item => ({
-      ...item,
+      ...remapImage(item),
       id: createId(),
-      assetId: remap.get(item.assetId)!,
       ...item.sourceAssetId ? {sourceAssetId: remap.get(item.sourceAssetId)!} : {},
-      ...item.evidence ? {evidence: remapEvidence(item.evidence)} : {},
     })),
     layers: document.layers.map(layer => ({
-      ...layer,
+      ...remapImage(layer),
       id: createId(),
-      assetId: remap.get(layer.assetId)!,
-      ...layer.evidence ? {evidence: remapEvidence(layer.evidence)} : {},
-      ...layer.revisions ? {revisions: layer.revisions.map(item => ({
-        ...item,
-        assetId: remap.get(item.assetId)!,
-        evidence: remapEvidence(item.evidence),
-      }))} : {},
+      ...layer.revisions ? {revisions: layer.revisions.map(remapImage)} : {},
     })),
   }
   await assets.addAll(staged)

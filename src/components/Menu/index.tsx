@@ -9,7 +9,6 @@ import {shortcuts} from '#src/lib/shortcuts.ts'
 
 import css from './style.module.sass'
 
-/** everything the arrow keys move between */
 export const focusableSelector = 'button:not(:disabled), select:not(:disabled)'
 /** closes whatever holds the menu, like a context menu or a dialog */
 const CloseContext = createContext<() => void>(() => {})
@@ -51,8 +50,7 @@ export default function Menu({children, className, onClose, ref, ...props}: Prop
   </div>
 }
 
-/** Closes the menu first, then runs the action and reports failures. */
-export const useMenuAction = () => {
+const useMenuAction = () => {
   const close = use(CloseContext)
   return (action: () => unknown) => {
     close()
@@ -65,7 +63,6 @@ export function MenuItem({onSelect, ...props}: Omit<ComponentProps<'button'>, 'o
   return <button role='menuitem' type='button' {...props} onClick={() => run(onSelect)} />
 }
 
-/** a labeled control like a dropdown, which keeps the menu open while it is used */
 export function MenuRow({children, label}: {
   children: ReactNode
   label: string

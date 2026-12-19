@@ -27,7 +27,7 @@ export type AlignmentResult = {
   score: number
 }
 
-export const identityPlacement: Placement = {
+const identityPlacement: Placement = {
   x: 0,
   y: 0,
   scale: 1,
@@ -141,9 +141,8 @@ const createGrid = (output: GrayImage, columns: number, rows: number): SampleGri
   }
 }
 const minOverlap = 0.35
-
 /** normalized cross-correlation between the output grid and the input under a placement; overlap below the minimum scores −1 */
-export const scorePlacement = (input: GrayImage, grid: SampleGrid, placement: Placement) => {
+const scorePlacement = (input: GrayImage, grid: SampleGrid, placement: Placement) => {
   let count = 0
   let sumA = 0
   let sumB = 0
@@ -176,7 +175,7 @@ export const scorePlacement = (input: GrayImage, grid: SampleGrid, placement: Pl
   return covariance / denominator
 }
 
-export type AlignOptions = {
+type AlignOptions = {
   maxScale?: number
   maxShift?: number
   minScale?: number
@@ -296,7 +295,7 @@ export const align = (input: GrayImage, output: GrayImage, options: AlignOptions
   }
 }
 
-export type AlignmentDecision = {
+type AlignmentDecision = {
   apply: boolean
   reason: string
 }

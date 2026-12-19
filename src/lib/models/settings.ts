@@ -42,19 +42,3 @@ export function saveModelSettings(id: string, settings: GenerationSettings) {
     }
   }
 }
-
-/** Recover choices from older autosaves without pinning defaults or reverting a more recent edit. */
-export function recoverModelSettings(model: ImageModel, saved: GenerationSettings) {
-  const defaults: Required<GenerationSettings> = {
-    resolution: model.defaultResolution,
-    quality: model.defaultQuality,
-    background: model.defaultBackground,
-  }
-  const missing: GenerationSettings = {}
-  for (const control of controls) {
-    if (saved[control] !== defaults[control] && read(keyFor(model.id, control)) === undefined) {
-      missing[control] = saved[control]
-    }
-  }
-  saveModelSettings(model.id, missing)
-}

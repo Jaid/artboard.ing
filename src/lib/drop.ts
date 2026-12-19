@@ -8,7 +8,7 @@ import {insertIntoPrompt} from './promptEditor.ts'
 import {editorStore, projectStore} from './state.ts'
 import {screenToWorld} from './viewport.ts'
 
-export const clientToWorld = (client: Point) => {
+const clientToWorld = (client: Point) => {
   const element = document.querySelector<HTMLElement>('[data-viewport]')
   if (!element) {
     return

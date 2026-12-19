@@ -1,5 +1,5 @@
 /** a fixed instruction applied to a single collection image, independent of the prompt input */
-export type TransformPreset = {
+type TransformPreset = {
   id: string
   /** sent as is, with the collection image as the only input image */
   prompt: string

@@ -7,8 +7,8 @@ import {setModel, setRatio} from './actions.ts'
 import {assets} from './assets.ts'
 import {createThumbnailDataUrl} from './image.ts'
 import {isRecord} from './isRecord.ts'
-import {findModel, getModel} from './models/index.ts'
-import {overrideModelSettings, recoverModelSettings} from './models/settings.ts'
+import {getModel} from './models/index.ts'
+import {overrideModelSettings} from './models/settings.ts'
 import {getErrorMessage, notify} from './notices.ts'
 import {isPersistenceAvailable, loadAssets, loadProject, saveProject} from './persistence.ts'
 import {collectDocumentAssetIds, parseEditor, parseProjectDocument} from './projectSchema.ts'
@@ -42,7 +42,6 @@ export const getPersistedEditorState = (): PersistedEditorState => {
     demoMode,
   }
 }
-export const collectGarbage = () => assets.retain(collectDocumentAssetIds(projectStore.reachableStates))
 export const resumeAutosave = () => persistenceStore.set({
   paused: false,
   error: '',
@@ -69,7 +68,7 @@ async function save() {
       lastSavedAt: project.savedAt,
       error: '',
     })
-    collectGarbage()
+    assets.retain(collectDocumentAssetIds(projectStore.reachableStates))
   } catch (error) {
     const message = getErrorMessage(error)
     persistenceStore.set({
@@ -132,11 +131,6 @@ async function restore() {
     ...editor,
     prompt: searchParams.has('prompt') ? queryParameters.prompt : editor.prompt,
   })
-  // parseEditor substitutes the default model for retired IDs. Never copy their settings onto it.
-  const savedModel = isRecord(raw.editor) && findModel(raw.editor.modelId)
-  if (savedModel) {
-    recoverModelSettings(savedModel, editor)
-  }
   return true
 }
 function applyStartupSettings() {

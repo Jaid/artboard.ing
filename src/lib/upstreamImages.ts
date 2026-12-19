@@ -5,15 +5,12 @@ import type {InputImageLimits} from './models/index.ts'
 import {drawScaled, encodeCanvas, encodeLossless, fitWithinLimits, MAX_WEBP_EDGE} from './image.ts'
 import {readImageHeader} from './imageHeader.ts'
 
-/** an input image as the project holds it */
 export type UpstreamSource = Size & {
   bitmap: ImageBitmap
   blob: Blob
 }
-/** Recodes an input image within the limits and a byte budget. */
 export type InputRecoder = (image: UpstreamSource, limits: InputImageLimits, budget: number) => Promise<Blob>
-/** why a model cannot take an input image as it is */
-export type InputProblem = 'animated' | 'bytes' | 'format' | 'orientation' | 'pixels'
+type InputProblem = 'animated' | 'bytes' | 'format' | 'orientation' | 'pixels'
 
 /** quality of the lossy WebP that an input image becomes where it does not fit its share of the request losslessly */
 const lossyQuality = 0.95
@@ -27,7 +24,6 @@ const getEdges = ({width, height}: Size) => (width >= height ? {
   long: height,
   short: width,
 })
-/** the size with the given shorter edge and the longer one following it */
 const withShortEdge = (size: Size, short: number, round: (edge: number) => number): Size => {
   const edges = getEdges(size)
   const long = Math.max(1, round(edges.long * short / edges.short))
@@ -65,7 +61,6 @@ export const shrinkInputSize = (size: Size, factor: number, limits: InputImageLi
   return next < short ? withShortEdge(size, next, Math.floor) : undefined
 }
 
-/** why a model cannot take an input image as it is, or undefined if it can */
 export const findInputProblem = (image: Size & {bytes: number}, header: ImageHeader, limits: InputImageLimits, budget: number): InputProblem | undefined => {
   if (!header.mediaType) {
     return 'format'
@@ -92,7 +87,7 @@ export const findInputProblem = (image: Size & {bytes: number}, header: ImageHea
  *
  * The pixels come from the decoded bitmap, so the image is upright, still and in sRGB, whatever its original bytes are.
  */
-export const recodeInputImage: InputRecoder = async ({bitmap, width, height}, limits, budget) => {
+const recodeInputImage: InputRecoder = async ({bitmap, width, height}, limits, budget) => {
   let size: Size | undefined = fitInputSize({
     width,
     height,

@@ -1,4 +1,4 @@
-export const imageAccept = 'image/*,.jxl,.svg'
+const imageAccept = 'image/*,.jxl,.svg'
 
 /** Opens the native file dialog for images. Resolves with an empty list when the dialog is canceled. Call it from a user gesture. */
 export const pickImageFiles = () => new Promise<Array<File>>(resolve => {

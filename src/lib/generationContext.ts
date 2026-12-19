@@ -10,21 +10,13 @@ import {getRevisions} from './revisions.ts'
  */
 export type GenerationContext = GenerationInputs & {rect: Rect}
 
-/** a generated layer, or shots still on their way to one, with a given context */
-export type ContextMatch = {
+type ContextMatch = {
   context: GenerationContext
   layerId: string
 }
 
-/** results of byte comparisons by pair of asset IDs; assets are immutable, so a result holds until one of them is freed */
-const comparisons = new Map<string, Promise<boolean>>
-assets.subscribeRelease(id => {
-  for (const key of comparisons.keys()) {
-    if (key.split('|').includes(id)) {
-      comparisons.delete(key)
-    }
-  }
-})
+/** A comparison can be discarded as soon as either immutable blob is collected. */
+const comparisons = new WeakMap<Blob, WeakMap<Blob, Promise<boolean>>>
 const sameBytes = async (a: Blob, b: Blob) => {
   if (a === b) {
     return true
@@ -40,7 +32,7 @@ const sameBytes = async (a: Blob, b: Blob) => {
   }
   return true
 }
-/** Whether two images are the very same file; both absent counts as equal. A freshly rendered canvas encodes to the same bytes as long as the canvas inside the frame looks the same. */
+/** New captures of an unchanged canvas have different asset IDs but identical bytes. */
 export const isSameImage = async (a: string | undefined, b: string | undefined) => {
   if (a === b) {
     return true
@@ -53,19 +45,15 @@ export const isSameImage = async (a: string | undefined, b: string | undefined) 
   if (first.width !== second.width || first.height !== second.height) {
     return false
   }
-  const key = first.id < second.id ? `${first.id}|${second.id}` : `${second.id}|${first.id}`
-  let comparison = comparisons.get(key)
-  if (!comparison) {
-    // An unreadable image never matches, so the generation simply gets a layer of its own.
-    comparison = sameBytes(first.blob, second.blob).catch(() => false)
-    comparisons.set(key, comparison)
-  }
-  return comparison
+  const [left, right] = first.id < second.id ? [first.blob, second.blob] : [second.blob, first.blob]
+  const matches = comparisons.getOrInsertComputed(left, () => new WeakMap)
+  // An unreadable image never matches, so the generation gets its own layer.
+  return matches.getOrInsertComputed(right, () => sameBytes(left, right).catch(() => false))
 }
 
 const isSameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 
-/** Whether two generations have the very same context. The cheap checks come first, so the images are only compared when everything else matches. */
+/** Compare bytes only after the cheap checks pass. */
 export const isSameContext = async (a: GenerationContext, b: GenerationContext) => {
   if (!isSameRect(a.rect, b.rect) || a.compiledPrompt !== b.compiledPrompt || a.referenceAssetIds.length !== b.referenceAssetIds.length || a.canvasAssetId === undefined !== (b.canvasAssetId === undefined)) {
     return false

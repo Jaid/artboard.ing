@@ -436,7 +436,6 @@ export default function Viewport() {
   const {view, frame, frameEnabled, tool, selectedLayerId, hoveredLayerId, jobs} = editor
   // While the frame is off, hovering Generate previews the region that spans all artwork.
   const contentRegion = !frameEnabled && (editor.generationHover || editor.hoveredCollectionIndex === 0) ? getContentRegion(layers, getModel(editor.modelId).aspectRatios) : undefined
-  // Hovering a collection item shows every layer that uses its image.
   const occurrences = hoveredAssetId ? getAssetOccurrences(layers, hoveredAssetId) : []
   const hasSelection = layers.some(layer => layer.id === selectedLayerId)
   const outlined = layers.filter(layer => layer.visible && (layer.id === selectedLayerId || layer.id === hoveredLayerId))

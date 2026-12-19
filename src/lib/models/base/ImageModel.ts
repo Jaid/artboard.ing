@@ -28,7 +28,6 @@ export abstract class ImageModel {
   abstract readonly icon: ModelIcon | undefined
   abstract readonly id: string
   abstract readonly maxReferences: number
-  /** short hint shown in the model picker */
   abstract readonly note: string
   /** quality levels accepted by the endpoint, empty if the parameter is unsupported */
   abstract readonly qualities: ReadonlyArray<string>
@@ -51,14 +50,12 @@ export abstract class ImageModel {
   get inputLimits(): InputImageLimits {
     return defaultInputLimits
   }
-  /** the model slug without its vendor prefix */
   get shortId() {
     return this.id.slice(this.id.indexOf('/') + 1)
   }
 
-  /** request body fields that are passed through to OpenRouter in addition to model, prompt, aspect ratio and references */
-  getRequestOptions(settings: GenerationSettings): Record<string, string> {
-    const options: Record<string, string> = {}
+  getRequestOptions(settings: GenerationSettings): GenerationSettings {
+    const options: GenerationSettings = {}
     const resolution = this.normalizeResolution(settings.resolution)
     if (resolution) {
       options.resolution = resolution

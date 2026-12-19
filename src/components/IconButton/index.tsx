@@ -11,7 +11,6 @@ type Props = ComponentProps<'button'> & {
   size?: number
 }
 
-/** compact icon button; the title doubles as accessible name */
 const IconButton = ({active, className, icon: Icon, size = 16, type = 'button', ...props}: Props) => <button
   className={clsx(css.button, active && css.active, className)}
   aria-label={props['aria-label'] ?? props.title}

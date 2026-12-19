@@ -8,7 +8,6 @@ export const setHoveredCollectionIndex = (index: number | null) => {
   }
 }
 
-/** the image of the hovered collection item; undefined while none or the frame view is hovered */
 export const useHoveredCollectionAssetId = () => {
   const index = useStore(editorStore, state => state.hoveredCollectionIndex)
   return useStore(projectStore, state => (index ? state.ingredients.find(item => item.index === index)?.assetId : undefined))

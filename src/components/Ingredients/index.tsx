@@ -42,9 +42,7 @@ const openMenu = (event: MouseEvent, index: number) => {
 /** pixels per tile pixel the frame view renders at, so it stays crisp on high-density screens */
 const maxFrameViewDensity = 2
 const fallbackTileHeight = 76
-/** how long after its creation a collection item still counts as just arrived, in milliseconds */
 const freshDuration = 2000
-/** distance kept between an unrolled picture and the window edges */
 const unrollMargin = 8
 
 type Size = {
@@ -69,9 +67,7 @@ type TileProps = {
   'aria-label': string
   /** draws the uncropped picture into a canvas instead of showing an image URL */
   drawUnrolled?: (canvas: HTMLCanvasElement, size: Size) => void
-  /** whether the tile just arrived, so it materializes in place of its ghost */
   fresh?: boolean
-  /** width ÷ height of the complete picture */
   fullAspect: number
   index: number
   kind: string
@@ -79,7 +75,6 @@ type TileProps = {
   onDragStart: (dataTransfer: DataTransfer) => void
   testId: string
   tooltip: ReactNode
-  /** URL of the uncropped picture */
   unrolledSource?: string
 }
 
@@ -109,14 +104,12 @@ export default function Ingredients() {
   </section>
 }
 
-/** the number of a collection tile on the badge color of its kind, for use outside of the tile */
 export function CollectionNumber({index, kind}: {
   index: number
   kind: string
 }) {
   return <span className={css.badge} data-kind={kind}>{index}</span>
 }
-/** A collection tile. Hovering it reveals a rich tooltip above it and, if the thumbnail is cropped, the complete picture in place. */
 function Tile({drawUnrolled, fresh, fullAspect, index, kind, media, onDragStart, testId, tooltip, unrolledSource, ...props}: TileProps) {
   const fit = getThumbnailFit(fullAspect, 1)
   const tooltipId = `collection-tooltip-${useId()}`
@@ -338,7 +331,6 @@ function GenerationJobTile({job}: {job: CanvasJob}) {
     <span className={css.pendingActions}><button className={css.pendingButton} aria-label='Cancel shot' title='Cancel this shot' type='button' onClick={() => dismissJob(job.id)}><X size={11} /></button></span>
   </div>
 }
-/** A transform that is running or has failed, shaped like the requested ratio. Once done, the new collection item takes its place. */
 function TransformJobTile({job}: {job: CollectionJob}) {
   const running = job.status === 'running'
   const seconds = useElapsedSeconds(job.startedAt, running)

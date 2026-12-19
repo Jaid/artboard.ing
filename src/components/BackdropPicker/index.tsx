@@ -10,7 +10,6 @@ import css from './style.module.sass'
 /** a fallback for the color input while a checkerboard is chosen, which has no color of its own */
 const customFallback = '#808080'
 
-/** chooses what the collection details show behind a transparent picture: a checkerboard, a preset color or any custom color */
 export default function BackdropPicker() {
   const id = useId()
   const backdrop = useStore(backdropStore, state => state.backdrop)

@@ -1,5 +1,5 @@
 import type {Point} from './geometry.ts'
-import type {Ingredient} from './state.ts'
+import type {Ingredient, IngredientOrigin} from './state.ts'
 
 import {addLayer, createIngredient, fitFrameToRect, getPlacementRect, getWorkspaceEpoch, resetProject, withIngredient} from './actions.ts'
 import {assets} from './assets.ts'
@@ -17,13 +17,13 @@ export async function newProject() {
   resumeAutosave()
   await flushAutosave()
 }
-export async function referenceAsset(assetId: string, name: string, kind: Ingredient['kind'], evidence?: Ingredient['evidence']) {
+export async function referenceAsset(assetId: string, name: string, origin: IngredientOrigin) {
   const epoch = getWorkspaceEpoch()
   const existing = projectStore.state.ingredients.find(item => item.assetId === assetId)
   if (existing) {
     return existing
   }
-  const ingredient = await createIngredient(assets.require(assetId), name, kind, evidence)
+  const ingredient = await createIngredient(assets.require(assetId), name, origin)
   if (epoch !== getWorkspaceEpoch()) {
     throw new Error('The workspace changed while the reference was being prepared.')
   }

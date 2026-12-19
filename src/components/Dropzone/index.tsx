@@ -11,7 +11,7 @@ import css from './style.module.sass'
 
 export type DropTarget = 'canvas' | 'editor'
 
-export type DropzoneState = {
+type DropzoneState = {
   active: boolean
   target: DropTarget | null
 }

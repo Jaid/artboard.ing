@@ -7,12 +7,10 @@ import {editorStore} from './state.ts'
 export const minScale = 0.02
 export const maxScale = 32
 
-/** the current size of the canvas viewport element, maintained by the Viewport component */
-export const viewportSize: Size = {
+const viewportSize: Size = {
   width: 800,
   height: 600,
 }
-
 const viewportReadyResolvers = Promise.withResolvers<void>()
 
 /** resolves once the viewport has been measured for the first time */
@@ -20,7 +18,6 @@ export const viewportReady = viewportReadyResolvers.promise
 
 let measured = false
 
-/** Updates the measured viewport size and keeps the world point in the center stable. */
 export const setViewportSize = (size: Size) => {
   if (measured) {
     const deltaX = (size.width - viewportSize.width) / 2

@@ -13,10 +13,8 @@ import {getModelSettings} from './models/settings.ts'
 import {closestRatio, isRatioString, parseRatio} from './ratio.ts'
 import {HistoryStore, Store} from './store/index.ts'
 
-export type LayerKind = 'generated' | 'import'
-
 export type GenerationEvidence = {
-  /** the background mode sent, absent for models without one and for captures from before it existed */
+  /** absent for models without a background control */
   background?: string
   canvasAssetId?: string
   capturedAt: number
@@ -39,6 +37,7 @@ export type GenerationInputs = Pick<GenerationEvidence, 'canvasAssetId' | 'compi
 
 /** the request capture of a generated collection image; transforms have no frame, because their result lands in the collection */
 export type IngredientEvidence = Omit<GenerationEvidence, 'frame'> & Partial<Pick<GenerationEvidence, 'frame'>>
+export type IngredientOrigin = IngredientEvidence | 'import' | 'snapshot'
 
 /** cached registration of a generated output against its captured canvas input */
 export type LayerAlignment = Placement & {
@@ -51,10 +50,9 @@ export type GenerationRevision = {
   alignment?: LayerAlignment
   assetId: string
   evidence: GenerationEvidence
-  modelId?: string
 }
 
-export type Layer = MaskSettings & {
+export type Layer = MaskSettings & ImageOrigin<GenerationEvidence, 'import'> & {
   /** color adjustments, applied non-destructively by the compositor */
   adjustments?: Adjustments
   /** computed once on demand and kept, so toggling content-aware alignment is instant */
@@ -63,11 +61,7 @@ export type Layer = MaskSettings & {
   /** whether a generated layer’s content is registered onto the canvas it was generated from */
   contentAware?: boolean
   createdAt: number
-  evidence?: GenerationEvidence
   id: string
-  kind: LayerKind
-  /** generation metadata */
-  modelId?: string
   name: string
   /** 0–1, fully opaque when absent */
   opacity?: number
@@ -78,25 +72,22 @@ export type Layer = MaskSettings & {
   /**
    * every shot of this generation in creation order, present once it was rerolled
    *
-   * The top-level assetId, evidence, modelId and alignment always describe the shown revision; its slot in this list may lag behind and is refreshed on every switch.
+   * The top-level assetId, evidence and alignment describe the shown revision. Its slot in the list is refreshed on every switch.
    */
   revisions?: ReadonlyArray<GenerationRevision>
   rotation?: number
   visible: boolean
 }
 
-export type Ingredient = {
+export type Ingredient = ImageOrigin<IngredientEvidence, 'import' | 'snapshot'> & {
   /** the shown image; while a rotation or flip is applied, it holds the transformed pixels of `sourceAssetId` */
   assetId: string
   createdAt: number
-  /** request that produced the raw image, even if this entry was recreated from a reoriented canvas layer */
-  evidence?: IngredientEvidence
   /** flip applied after the rotation, along the axes of the rotated image; absent means none */
   flip?: Exclude<Flip, 'none'>
   id: string
   /** stable number used in prompt references like ![1] */
   index: number
-  kind: 'generated' | 'import' | 'snapshot'
   name: string
   /** clockwise rotation in degrees; absent means 0 */
   rotation?: Exclude<Rotation, 0>
@@ -122,9 +113,6 @@ export type View = {
   y: number
 }
 
-export type JobStatus = 'failed' | 'running'
-
-/** where the result of a job lands */
 export type JobTarget = {
   /** the inputs the shot is sent with, known once they are prepared; until then the layer it lands in may still change */
   inputs?: GenerationInputs
@@ -134,13 +122,11 @@ export type JobTarget = {
    * The shots of one generation share it, so whichever finishes first creates the layer and the others become its alternatives. Rerolls use the ID of the rerolled layer, and a generation with the very same context as an existing layer or other shots joins theirs.
    */
   layerId: string
-  /** the captured frame the result is placed in */
   rect: Rect
   target: 'canvas'
 } | {
   presetId: string
   ratio: RatioString
-  /** the collection image the transform preset is applied to */
   sourceIngredientId: string
   target: 'collection'
 }
@@ -195,7 +181,17 @@ export type EditorState = {
   view: View
 }
 
-export const defaultFrameArea = 1024 * 1024
+type JobStatus = 'failed' | 'running'
+
+type ImageOrigin<Capture, Kind extends string> = {
+  evidence: Capture
+  kind: 'generated'
+} | {
+  evidence?: never
+  kind: Kind
+}
+
+const defaultFrameArea = 1024 * 1024
 
 export const createFrame = (ratio: RatioString, center = {
   x: 0,

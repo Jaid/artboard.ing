@@ -13,12 +13,12 @@ export type FeatherShape = {
 }
 
 /** the fully opaque core of a feathered mask, relative to the mask rectangle */
-export type FeatherCore = {
+type FeatherCore = {
   inset: number
   radius: number
 }
 
-/** Signed distance to a centered rounded box, given the absolute offsets from its center; negative inside. */
+/** signed distance to a centered rounded box given absolute offsets from its center; negative inside */
 export const roundedBoxDistance = (ax: number, ay: number, halfWidth: number, halfHeight: number, radius: number) => {
   const qx = ax - halfWidth + radius
   const qy = ay - halfHeight + radius
@@ -36,7 +36,7 @@ export const smootherstep = (t: number) => t * t * t * (t * (t * 6 - 15) + 10)
  * Every method describes the ramp through a depth field: 0 on the mask edge, 1 in the opaque core and NaN outside the mask. The profile then maps depth to alpha.
  */
 export abstract class FeatherMethod {
-  /** Whether {@link getOverlapAlpha} takes the coverage below the layer into account. */
+  /** whether {@link getOverlapAlpha} takes the coverage below the layer into account */
   readonly coverageAware: boolean = false
   abstract readonly id: FeatherMethodId
   abstract readonly title: string
@@ -59,7 +59,7 @@ export abstract class FeatherMethod {
     return field
   }
   /**
-   * Alpha of the layer wherever it overlaps fully covered artwork, as 8-bit values per grid pixel.
+   * layer alpha over fully covered artwork, as 8-bit values per grid pixel
    *
    * @param depth result of {@link getDepthField}
    * @param uncovered 1 for grid pixels inside the mask that have no artwork below them

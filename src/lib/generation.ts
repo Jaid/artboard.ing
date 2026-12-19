@@ -1,9 +1,9 @@
 import type {Asset} from './assets.ts'
 import type {Rect} from './geometry.ts'
 import type {ImageRequest} from './imageApi.ts'
-import type {ImageModel} from './models/index.ts'
+import type {GenerationSettings, ImageModel} from './models/index.ts'
 import type {RatioString} from './ratio.ts'
-import type {GenerationEvidence, GenerationInputs, IngredientEvidence, Job, JobTarget, Layer} from './state.ts'
+import type {GenerationInputs, IngredientEvidence, Job, JobTarget, Layer} from './state.ts'
 
 import queryParameters from '#src/queryParameters.ts'
 
@@ -28,14 +28,13 @@ import {defaultGeneratedMask, editorStore, projectStore} from './state.ts'
 import {findTransformPreset} from './transformPresets.ts'
 import {encodeUpstreamImages} from './upstreamImages.ts'
 
-export const emptyCanvasColor = queryParameters.transparent_color
 /** image requests that may run at the same time: generations, rerolls and transforms together */
 export const maxConcurrentGenerations = 32
-export type GenerationOverrides = {
+type GenerationOverrides = {
   frame?: Rect
   prompt?: string
 }
-export type ShotOptions = {
+type ShotOptions = {
   /** the layer the results land in, even if another one has the same context; retried shots pass the one their siblings were meant for */
   layerId?: string
   /** how many images to request; the shots dropdown decides when absent */
@@ -56,7 +55,7 @@ export function prepareGeneration(overrides: GenerationOverrides = {}) {
     ratio: region.ratio,
   }
   const sample = frameHasContent(document.layers, editor.frame) ? renderRegion({
-    background: emptyCanvasColor,
+    background: queryParameters.transparent_color,
     layers: document.layers,
     region: editor.frame,
     size: getUpstreamCanvasSize(editor.frame),
@@ -86,8 +85,6 @@ export const dismissJob = (id: string) => {
 
 /** everything a request needs, captured before anything is encoded or sent */
 type GenerationTask = {
-  /** background mode like “transparent”, empty for models without one */
-  background: string
   /** the canvas inside the frame, freshly rendered or – for rerolls – the very capture of the first shot */
   canvas?: {
     assetId: string
@@ -106,17 +103,15 @@ type GenerationTask = {
   /** name of the result; derived from the prompt when absent */
   name?: string
   prompt: string
-  quality: string
   ratio: RatioString
   /** referenced collection images in prompt order */
   referenceAssetIds: ReadonlyArray<string>
-  resolution: string
+  settings: GenerationSettings
   /** distinguishes the procedural demo images of the takes in one layer; each further shot adds one */
   variation?: number
 }
 /** the input images of a task, encoded once and shared by all of its shots */
 type PreparedInputs = {
-  /** the captured canvas inside the frame */
   canvasAsset?: Asset
   /** the first referenced collection image, which a demo transform starts from */
   firstIngredientAsset?: Asset
@@ -197,9 +192,7 @@ export async function generate(overrides: GenerationOverrides = {}, {layerId, sh
     },
     joinsMatchingLayer: layerId === undefined,
     ratio: editor.ratio,
-    resolution: editor.resolution,
-    quality: editor.quality,
-    background: model.normalizeBackground(editor.background),
+    settings: model.getRequestOptions(editor),
     prompt: editor.prompt,
     compiledPrompt: compiled.text,
     canvas: rendered ? {canvas: rendered.canvas} : undefined,
@@ -215,11 +208,11 @@ export async function reroll(layerId: string, shots = editorStore.state.shots) {
   const epoch = getWorkspaceEpoch()
   const capturedAt = Date.now()
   const layer = getLayer(layerId)
-  const evidence = layer?.evidence
-  if (layer?.kind !== 'generated' || !evidence) {
+  if (layer?.kind !== 'generated') {
     notify('error', 'Only generations can be rerolled.')
     return
   }
+  const {evidence} = layer
   const model = getModel(editorStore.state.modelId)
   const inputIds = [...evidence.canvasAssetId ? [evidence.canvasAssetId] : [], ...evidence.referenceAssetIds]
   if (inputIds.some(id => !assets.has(id))) {
@@ -230,21 +223,18 @@ export async function reroll(layerId: string, shots = editorStore.state.shots) {
     notify('error', `${model.title} accepts at most ${model.maxReferences} input images, but this generation used ${inputIds.length}. Choose another model to reroll it.`)
     return
   }
-  const {demoMode, resolution, quality, background} = editorStore.state
   await runGeneration({
     epoch,
     capturedAt,
     model,
-    demoMode,
+    demoMode: editorStore.state.demoMode,
     destination: {
       target: 'canvas',
       rect: {...layer.rect},
       layerId,
     },
     ratio: closestRatio(layer.rect.width / layer.rect.height, model.aspectRatios),
-    resolution: model.normalizeResolution(resolution),
-    quality: model.normalizeQuality(quality),
-    background: model.normalizeBackground(background),
+    settings: model.getRequestOptions(editorStore.state),
     prompt: evidence.prompt,
     compiledPrompt: evidence.compiledPrompt,
     canvas: evidence.canvasAssetId ? {assetId: evidence.canvasAssetId} : undefined,
@@ -254,7 +244,7 @@ export async function reroll(layerId: string, shots = editorStore.state.shots) {
 
 /**
  * Applies a transform preset to a collection image. The prompt input plays no part: the preset’s instruction is sent with the image as the only input image.
- * The currently selected model, resolution, quality and ratio are used, and the result becomes a new collection item.
+ * The current model, settings and ratio apply. The result goes to the collection, not the canvas.
  */
 export async function transformIngredient(ingredientId: string, presetId: string) {
   const epoch = getWorkspaceEpoch()
@@ -274,13 +264,12 @@ export async function transformIngredient(ingredientId: string, presetId: string
     notify('error', `${model.title} does not accept input images. Choose another model to transform images.`)
     return
   }
-  const {demoMode, resolution, quality, background} = editorStore.state
   const ratio = model.supportsRatio(editorStore.state.ratio) ? editorStore.state.ratio : closestRatio(parseRatio(editorStore.state.ratio), model.aspectRatios)
   await runGeneration({
     epoch,
     capturedAt,
     model,
-    demoMode,
+    demoMode: editorStore.state.demoMode,
     destination: {
       target: 'collection',
       presetId: preset.id,
@@ -288,9 +277,7 @@ export async function transformIngredient(ingredientId: string, presetId: string
       sourceIngredientId: ingredient.id,
     },
     ratio,
-    resolution: model.normalizeResolution(resolution),
-    quality: model.normalizeQuality(quality),
-    background: model.normalizeBackground(background),
+    settings: model.getRequestOptions(editorStore.state),
     name: `${preset.title} · ${ingredient.name}`,
     prompt: preset.prompt,
     compiledPrompt: preset.prompt,
@@ -405,15 +392,15 @@ function settleCanvasDestination(task: GenerationTask, inputs: PreparedInputs, j
 /**
  * Captures the canvas, encodes the input images for the model and builds the request. Every image stays pinned until the releases run.
  *
- * The canvas is captured losslessly. Like the referenced collection images, it is sent as it is unless the model cannot take it so, in which case the request carries it recoded at the highest quality the model takes.
+ * Preserve the lossless canvas and original references for rerolls. Only the outgoing request uses recoded images.
  */
 async function prepareInputs(task: GenerationTask, releases: Array<() => void>): Promise<PreparedInputs> {
   const ingredientAssets = task.referenceAssetIds.map(id => assets.require(id))
   const capturedCanvas = task.canvas && 'assetId' in task.canvas ? assets.require(task.canvas.assetId) : undefined
   releases.push(assets.pin([...ingredientAssets.map(asset => asset.id), ...capturedCanvas ? [capturedCanvas.id] : []]))
-  let canvasAsset: Asset | undefined
-  if (task.canvas) {
-    canvasAsset = 'canvas' in task.canvas ? await assets.add(await encodeLossless(task.canvas.canvas)) : capturedCanvas!
+  let canvasAsset = capturedCanvas
+  if (task.canvas && 'canvas' in task.canvas) {
+    canvasAsset = await assets.add(await encodeLossless(task.canvas.canvas))
     releases.push(assets.pin([canvasAsset.id]))
   }
   const sent = await encodeUpstreamImages([...canvasAsset ? [canvasAsset] : [], ...ingredientAssets], task.model.inputLimits)
@@ -425,11 +412,7 @@ async function prepareInputs(task: GenerationTask, releases: Array<() => void>):
     model: task.model.id,
     prompt: task.compiledPrompt,
     aspect_ratio: task.ratio,
-    ...task.model.getRequestOptions({
-      resolution: task.resolution,
-      quality: task.quality,
-      background: task.background,
-    }),
+    ...task.settings,
     input_references,
   })
   return {
@@ -479,8 +462,10 @@ async function runShot(task: GenerationTask, inputs: PreparedInputs, job: Job, s
       blob = await generateWithAiEndpoint({
         endpoint: queryParameters.ai_endpoint,
         key: getApiKey() || undefined,
-        model,
-        request: inputs.request,
+        request: {
+          ...inputs.request,
+          model: model.shortId,
+        },
         signal,
       })
     } else {
@@ -508,7 +493,6 @@ async function runShot(task: GenerationTask, inputs: PreparedInputs, job: Job, s
     if (!current()) {
       return
     }
-    // A result keeps its very bytes, unless it lies beyond the decoding limits and is scaled down into them.
     const output = await normalizeImage(blob)
     if (!current()) {
       output.decoded.bitmap.close()
@@ -526,8 +510,8 @@ async function runShot(task: GenerationTask, inputs: PreparedInputs, job: Job, s
       capturedAt: task.capturedAt,
       modelId: model.id,
       ratio: task.ratio,
-      resolution: task.resolution,
-      quality: task.quality,
+      resolution: inputs.request.resolution ?? '',
+      quality: inputs.request.quality ?? '',
       ...inputs.request.background ? {background: inputs.request.background} : {},
       prompt: task.prompt,
       compiledPrompt: task.compiledPrompt,
@@ -537,55 +521,48 @@ async function runShot(task: GenerationTask, inputs: PreparedInputs, job: Job, s
       cost,
       demo: task.demoMode,
     }
-    const ingredient = await createIngredient(raw, name, 'generated')
+    const target = job.target === 'canvas' ? {
+      layerId: job.layerId,
+      evidence: {
+        ...capture,
+        frame: job.rect,
+      },
+    } : undefined
+    const ingredient = await createIngredient(raw, name, target?.evidence ?? capture)
     if (!current()) {
       return
     }
-    // The collection entry keeps the capture as well, so it outlives the layer and also exists for transforms.
-    if (job.target === 'collection') {
-      projectStore.commit(state => withIngredient(state, {
-        ...ingredient,
-        evidence: capture,
-      }))
-      editorStore.set(state => ({
-        ...state,
-        jobs: state.jobs.filter(item => item.id !== job.id),
-      }))
-      return
-    }
-    const evidence: GenerationEvidence = {
-      ...capture,
-      frame: job.rect,
-    }
-    // The first shot to finish creates the layer, every other one becomes a revision of it. A rerolled layer that was deleted in the meantime comes back with this shot.
-    const existed = Boolean(getLayer(job.layerId))
-    projectStore.commit(state => withIngredient({
-      ...state,
-      layers: existed ? state.layers.map(item => (item.id === job.layerId ? withAddedRevision(item, {
+    // The first shot creates the layer, even if it’s a reroll whose layer was deleted while it ran.
+    const existing = target && getLayer(target.layerId)
+    projectStore.commit(state => {
+      const document = withIngredient(state, ingredient)
+      if (!target) {
+        return document
+      }
+      const {layerId, evidence} = target
+      const revision = {
         assetId: raw.id,
         evidence,
-        modelId: model.id,
-      }) : item)) : [...state.layers, {
-        ...defaultGeneratedMask,
-        id: job.layerId,
-        assetId: raw.id,
-        kind: 'generated',
-        name,
-        rect: job.rect,
-        visible: true,
-        createdAt: Date.now(),
-        modelId: model.id,
-        evidence,
-      } satisfies Layer],
-    }, {
-      ...ingredient,
-      evidence,
-    }))
+      }
+      return {
+        ...document,
+        layers: existing ? state.layers.map(layer => (layer === existing ? withAddedRevision(layer, revision) : layer)) : [...state.layers, {
+          ...defaultGeneratedMask,
+          ...revision,
+          id: layerId,
+          kind: 'generated',
+          name,
+          rect: evidence.frame,
+          visible: true,
+          createdAt: Date.now(),
+        } satisfies Layer],
+      }
+    })
     editorStore.set(state => ({
       ...state,
       jobs: state.jobs.filter(item => item.id !== job.id),
     }))
-    const updated = existed && getLayer(job.layerId)
+    const updated = existing && getLayer(existing.id)
     if (updated && updated.contentAware && supportsContentAwareAlignment(updated)) {
       setContentAwareAlignment(updated.id, true)
     }

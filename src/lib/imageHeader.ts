@@ -1,7 +1,8 @@
 /** what the first bytes of an encoded image tell about it, without decoding it */
 export type ImageHeader = {
-  /** whether it has several frames, like an animated PNG or WebP */
   animated: boolean
+  /** false only when the header rules out transparency */
+  mayHaveAlpha: boolean
   /** the format by its file signature, for the formats image endpoints take; neither the type of a blob nor its file name can be trusted for this */
   mediaType?: 'image/jpeg' | 'image/png' | 'image/webp'
   /** the EXIF orientation of a JPEG from 1 to 8; 1, the default, stands for an upright image */
@@ -10,21 +11,26 @@ export type ImageHeader = {
 
 const pngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
 const jpegSignature = [0xFF, 0xD8, 0xFF]
+/** signature, IHDR with 13 bytes of data and its checksum */
+const pngHeaderLength = 33
 /** RIFF, the size, WEBP and the first chunk with its size and the VP8X flags */
 const webpHeaderLength = 21
-/** the VP8X flag that a WebP image is animated */
 const webpAnimationFlag = 0x02
+const webpAlphaFlag = 0x10
 const exifOrientationTag = 0x01_12
 const readBytes = async (blob: Blob, start: number, length: number) => blob.slice(start, start + length).bytes()
 const readType = (bytes: Uint8Array, start: number) => String.fromCodePoint(...bytes.subarray(start, start + 4))
 const startsWith = (bytes: Uint8Array, signature: ReadonlyArray<number>) => signature.every((byte, index) => bytes[index] === byte)
+// Repeated shots, rerolls and transparency checks share the immutable blob.
+const headers = new WeakMap<Blob, Promise<ImageHeader>>
+export const readImageHeader = (blob: Blob) => headers.getOrInsertComputed(blob, parseHeader)
 
-export async function readImageHeader(blob: Blob): Promise<ImageHeader> {
-  const head = await readBytes(blob, 0, webpHeaderLength)
+async function parseHeader(blob: Blob): Promise<ImageHeader> {
+  const head = await readBytes(blob, 0, pngHeaderLength)
   if (startsWith(head, pngSignature)) {
     return {
       mediaType: 'image/png',
-      animated: await isAnimatedPng(blob),
+      ...await readPngFlags(blob, head),
       orientation: 1,
     }
   }
@@ -32,38 +38,49 @@ export async function readImageHeader(blob: Blob): Promise<ImageHeader> {
     return {
       mediaType: 'image/jpeg',
       animated: false,
+      mayHaveAlpha: false,
       orientation: await readJpegOrientation(blob),
     }
   }
-  if (head.length === webpHeaderLength && readType(head, 0) === 'RIFF' && readType(head, 8) === 'WEBP') {
+  if (head.length >= webpHeaderLength && readType(head, 0) === 'RIFF' && readType(head, 8) === 'WEBP') {
+    const chunk = readType(head, 12)
     return {
       mediaType: 'image/webp',
-      animated: readType(head, 12) === 'VP8X' && (head[20] & webpAnimationFlag) !== 0,
+      animated: chunk === 'VP8X' && (head[20] & webpAnimationFlag) !== 0,
+      // VP8 is always opaque. The VP8L lossless alpha bit is only a hint.
+      mayHaveAlpha: chunk === 'VP8X' ? (head[20] & webpAlphaFlag) !== 0 : chunk !== 'VP8 ',
       orientation: 1,
     }
   }
   return {
     animated: false,
+    mayHaveAlpha: true,
     orientation: 1,
   }
 }
-
-/** An animated PNG announces itself with an acTL chunk, which has to come before the image data. */
-async function isAnimatedPng(blob: Blob) {
-  let offset = pngSignature.length
+/** Both acTL (animation) and tRNS (transparency without an alpha channel) must precede the image data. */
+async function readPngFlags(blob: Blob, head: Uint8Array) {
+  let animated = false
+  let mayHaveAlpha = head.length < pngHeaderLength || readType(head, 12) !== 'IHDR' || head[25] === 4 || head[25] === 6
+  let offset = pngHeaderLength
   while (offset + 8 <= blob.size) {
     const chunk = await readBytes(blob, offset, 8)
     const type = readType(chunk, 4)
-    if (type === 'acTL') {
-      return true
-    }
-    if (type === 'IDAT') {
-      return false
+    animated ||= type === 'acTL'
+    mayHaveAlpha ||= type === 'tRNS'
+    if (type === 'IDAT' || animated && mayHaveAlpha) {
+      return {
+        animated,
+        mayHaveAlpha,
+      }
     }
     const view = new DataView(chunk.buffer, chunk.byteOffset)
     offset += 12 + view.getUint32(0)
   }
-  return false
+  return {
+    animated,
+    mayHaveAlpha: true,
+  }
 }
 /** The orientation is a tag in the EXIF data of an APP1 segment, and every segment comes before the image data. */
 async function readJpegOrientation(blob: Blob) {

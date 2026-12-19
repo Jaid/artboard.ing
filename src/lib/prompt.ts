@@ -1,4 +1,4 @@
-export type ReferenceToken = {
+type ReferenceToken = {
   /** text from the parentheses in ![2](this witch), placed right before the image in the compiled prompt */
   description?: string
   end: number
@@ -7,17 +7,17 @@ export type ReferenceToken = {
   referenceEnd: number
   start: number
 }
-export type PromptSource = {
+type PromptSource = {
   index: number
   kind: 'ingredient'
 } | {kind: 'canvas'}
-export type CompilePromptOptions = {
+type CompilePromptOptions = {
   hasCanvasContent: boolean
   ingredientIndices: Iterable<number>
   maxReferences: number
   text: string
 }
-export type CompiledPrompt = {
+type CompiledPrompt = {
   errors: Array<string>
   sources: Array<PromptSource>
   text: string
@@ -73,7 +73,7 @@ const looksLikeDestination = (raw: string) => {
 }
 const normalizeDescription = (raw: string) => raw.replaceAll(/\\(.)/g, '$1').replaceAll(/\s+/g, ' ').trim()
 
-/** Numeric tokens like ![2], optionally described like ![2](this witch). Escaped tokens, comments, code spans and other Markdown images stay literal. */
+/** Only numeric references outside escapes, HTML comments, code spans and standard Markdown images are active. */
 export function findReferences(text: string): Array<ReferenceToken> {
   const tokens: Array<ReferenceToken> = []
   for (let index = 0; index < text.length; index++) {
@@ -107,7 +107,6 @@ export function findReferences(text: string): Array<ReferenceToken> {
     const numeric = /^\d+$/.test(label)
     const suffix = text[altEnd + 1]
     if (numeric && suffix === '(') {
-      // The parentheses describe the referenced image. They are prompt text, never a URL to fetch.
       const end = closingDescription(text, altEnd + 1)
       const raw = end >= 0 ? text.slice(altEnd + 2, end) : ''
       if (end >= 0 && !looksLikeDestination(raw)) {
@@ -142,9 +141,9 @@ export function findReferences(text: string): Array<ReferenceToken> {
   }
   return tokens
 }
-export const getImageLabel = (position: number) => `[image ${position + 1}]`
+const getImageLabel = (position: number) => `[image ${position + 1}]`
 
-/** The framed canvas is always first when it contains content, even if other references are explicit. The prompt is sent as written, only with references rewritten to image labels. */
+/** The framed canvas is always first when it contains content, even if other references are explicit. Compilation removes HTML comments, trims the prompt and replaces references with image labels. */
 export function compilePrompt(options: CompilePromptOptions): CompiledPrompt {
   const text = stripComments(options.text).trim()
   const errors: Array<string> = []
@@ -186,7 +185,6 @@ export function compilePrompt(options: CompilePromptOptions): CompiledPrompt {
   for (const token of tokens) {
     const position = positions.get(token.index)
     const label = position === undefined ? undefined : getImageLabel(position)
-    // A description is written out directly before the image it describes: “add this witch [image 2] to …”.
     let replacement = text.slice(token.start, token.end)
     if (label !== undefined) {
       replacement = token.description ? `${token.description} ${label}` : label

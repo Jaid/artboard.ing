@@ -8,7 +8,7 @@ import {getModel} from './models/index.ts'
 import {closestRatio, parseRatio} from './ratio.ts'
 
 /**
- * What a generation will do with the canvas, which is also the label of the generate button.
+ * generation modes by canvas coverage
  *
  * - generate: the frame does not touch any canvas content
  * - extend: the frame contains canvas content but also empty canvas
@@ -24,15 +24,15 @@ export const generationModeTitles: Record<GenerationMode, string> = {
   transform: 'Transform',
 }
 
-/** Below this empty fraction, a frame counts as filled; the prompt compiler only mentions empty areas above it as well. */
-export const emptyAreaThreshold = 0.004
+/** Ignore tiny gaps from rasterization when choosing between Extend and Patch or Transform. */
+const emptyAreaThreshold = 0.004
 
 export type GenerationRegion = {
   frame: Rect
   ratio: RatioString
 }
 
-/** Smallest rect of the closest supported ratio that covers all visible artwork. */
+/** smallest rectangle of the closest supported ratio that covers all visible artwork */
 export const getContentRegion = (layers: ReadonlyArray<Layer>, ratios: ReadonlyArray<RatioString>): GenerationRegion | undefined => {
   const bounds = getContentBounds(layers)
   if (!bounds || !(bounds.width > 0 && bounds.height > 0) || !ratios.length) {
@@ -45,7 +45,7 @@ export const getContentRegion = (layers: ReadonlyArray<Layer>, ratios: ReadonlyA
   }
 }
 
-/** The frame and ratio a generation uses right now: the visible frame, or all artwork while the frame is switched off. */
+/** the visible frame or, with the frame off, all artwork padded to a supported ratio */
 export const getGenerationRegion = (editor: Pick<EditorState, 'frame' | 'frameEnabled' | 'modelId' | 'ratio'>, layers: ReadonlyArray<Layer>): GenerationRegion => {
   if (!editor.frameEnabled) {
     const region = getContentRegion(layers, getModel(editor.modelId).aspectRatios)

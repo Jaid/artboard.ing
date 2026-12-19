@@ -1,6 +1,5 @@
 import {parseBoolean} from 'read-permalink'
 
-/** the origin of OpenRouter’s own API */
 export const openRouterOrigin = 'https://openrouter.ai'
 
 /** the origin of an HTTP(S) URL or of a bare host, which means HTTPS, and OpenRouter’s own for anything else */
@@ -22,7 +21,6 @@ export const normalizeOpenRouterKey = (value: unknown): false | string | undefin
   }
 }
 
-/** a short name for `origin` in user-facing text: “OpenRouter” for its own, the host otherwise */
 export const getOpenRouterHostTitle = (origin: string) => {
   if (origin === openRouterOrigin) {
     return 'OpenRouter'

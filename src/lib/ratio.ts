@@ -1,6 +1,6 @@
 export type RatioString = `${number}:${number}`
 
-export const ratioPattern = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/
+const ratioPattern = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/
 
 export const isRatioString = (value: unknown): value is RatioString => typeof value === 'string' && ratioPattern.test(value) && value.split(':').every(part => Number.isFinite(Number(part)) && Number(part) > 0)
 
@@ -33,4 +33,3 @@ export const closestRatio = <RatioGeneric extends string>(aspect: number, ratios
 }
 
 export const sortRatios = <RatioGeneric extends string>(ratios: ReadonlyArray<RatioGeneric>) => ratios.toSorted((a, b) => parseRatio(b) - parseRatio(a))
-

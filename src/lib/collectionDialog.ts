@@ -2,7 +2,7 @@ import {getRevisionIndices} from './revisions.ts'
 import {projectStore} from './state.ts'
 import {Store} from './store/index.ts'
 
-export type CollectionStep = 'first' | 'last' | 'next' | 'previous'
+type CollectionStep = 'first' | 'last' | 'next' | 'previous'
 
 export const collectionDialogStore = new Store<{
   /** collection number of the tile whose details are shown; 0 is the live frame view, null means closed */
@@ -40,7 +40,6 @@ export const stepCollectionIndex = (order: ReadonlyArray<number>, current: numbe
   }
   return order[(position + (step === 'next' ? 1 : -1) + order.length) % order.length]
 }
-/** the collection numbers the steps go through: the revisions of the layer the dialog is restricted to, otherwise the frame view first and then the collection items as the collection lists them */
 const getCollectionDialogOrder = () => {
   const {layers, ingredients} = projectStore.state
   const {layerId} = collectionDialogStore.state
@@ -51,7 +50,6 @@ const getCollectionDialogOrder = () => {
   }
   return [0, ...ingredients.map(item => item.index)]
 }
-/** shows the details of another tile */
 export const stepCollectionDialog = (step: CollectionStep) => {
   const current = collectionDialogStore.state.index
   if (current === null) {

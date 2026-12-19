@@ -50,8 +50,20 @@ describe('prompt parts', () => {
   test('a prompt that ends with a label has no empty trailing text', () => {
     expect(createInterleavedPromptParts('restyle [image 1]', ['a']).map(part => part.type)).toEqual(['text', 'image'])
   })
+  test('out-of-range labels remain text, including zero', () => {
+    expect(createInterleavedPromptParts('[image 0] [image 2]', ['a'])).toEqual([
+      {
+        type: 'text',
+        text: '[image 0] [image 2]',
+      },
+      {
+        type: 'image',
+        image: 'a',
+      },
+    ])
+  })
   test('model IDs pick their factory by pattern', () => {
     expect(getPromptPartsFactory('gemini-nano-banana-3')).toBe(createInterleavedPromptParts)
-    expect(getPromptPartsFactory('gpt-image-2.5-sunburst')).toBe(createSequentialPromptParts)
+    expect(getPromptPartsFactory('custom-model')).toBe(createSequentialPromptParts)
   })
 })

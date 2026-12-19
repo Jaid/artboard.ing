@@ -61,7 +61,7 @@ export const rectUnion = (rects: Iterable<Rect>): Rect | null => {
   return result
 }
 
-/** Smallest rect with the given aspect ratio (width / height) that fully covers the target, sharing its center. */
+/** smallest rectangle with the given aspect ratio that covers the target and shares its center */
 export const coverRect = (target: Rect, aspect: number): Rect => {
   const targetAspect = target.width / target.height
   const size = targetAspect > aspect ? {
@@ -74,7 +74,7 @@ export const coverRect = (target: Rect, aspect: number): Rect => {
   return rectFromCenter(rectCenter(target), size)
 }
 
-/** Largest size with the given aspect ratio that fits inside the bounds. */
+/** largest size with the given aspect ratio that fits inside the bounds */
 export const containSize = (bounds: Size, aspect: number): Size => {
   if (bounds.width / bounds.height > aspect) {
     return {
@@ -88,7 +88,7 @@ export const containSize = (bounds: Size, aspect: number): Size => {
   }
 }
 
-/** Size with the given aspect ratio and (approximately) the given area. */
+/** size with the given aspect ratio and approximately the given area */
 export const sizeFromArea = (area: number, aspect: number): Size => {
   const height = Math.sqrt(area / aspect)
   return {

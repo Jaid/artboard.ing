@@ -35,7 +35,6 @@ describe('layer transforms', () => {
     expect(getLayer('base').rect).toEqual(rect)
     expect(getLayer('base').rotation).toBeUndefined()
     expect(projectStore.meta.state.canUndo).toBe(false)
-    // Everything that is not placement remains editable.
     updateLayer('base', {
       opacity: 0.5,
       name: 'renamed',

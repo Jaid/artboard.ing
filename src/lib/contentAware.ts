@@ -17,8 +17,7 @@ export const contentAwareStore = new Store<{pending: ReadonlySet<string>}>({pend
 const registrations = new Map<string, LayerAlignment>
 const getRegistrationKey = (layer: Layer) => `${layer.evidence?.canvasAssetId}>${layer.assetId}`
 
-/** Only generated layers with a captured canvas input can be registered against that input. */
-export const supportsContentAwareAlignment = (layer: Layer) => layer.kind === 'generated' && Boolean(layer.evidence?.canvasAssetId)
+export const supportsContentAwareAlignment = (layer: Layer) => Boolean(layer.evidence?.canvasAssetId)
 
 const setPending = (id: string, pending: boolean) => contentAwareStore.set(state => {
   const next = new Set(state.pending)

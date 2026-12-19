@@ -1,5 +1,4 @@
 import type {ImageRequest} from './imageApi.ts'
-import type {ImageModel} from './models/index.ts'
 import type {ModelControlValues, ModelHook} from './models/modelTraits.ts'
 import type {ImageModelV4, ImageModelV4CallOptions, ImageModelV4File, ImageModelV4Result} from '@ai-sdk/provider'
 
@@ -17,11 +16,10 @@ type ImageEndpointResponse = {data?: Array<{
 type ChatEndpointResponse = {choices?: Array<{message?: {images?: Array<{image_url?: {url?: unknown}}>}}>}
 
 /** key of the AI SDK provider options that are passed through as request body fields */
-export const aiEndpointProvider = 'ai-endpoint'
+const aiEndpointProvider = 'ai-endpoint'
 const errorBodyMaxCharacters = 300
-
 /** Accepts “http://127.0.0.1:8317/v1” as well as “http://127.0.0.1:8317”, which gets “/v1” appended. */
-export const normalizeAiEndpoint = (endpoint: string) => {
+const normalizeAiEndpoint = (endpoint: string) => {
   const url = URL.parse(endpoint.trim())
   if (!url) {
     throw new Error(`ai_endpoint “${endpoint}” is not a valid URL.`)
@@ -73,7 +71,7 @@ const createResult = (modelId: string, image: Uint8Array | string, revisedPrompt
     headers: undefined,
   },
 })
-/** GPT image models behind CLIProxyAPI ignore aspect_ratio and size; without input images, they only follow a ratio written into the prompt */
+/** Without input images, GPT behind CLIProxyAPI only follows a ratio written into the prompt. */
 const withPromptRatio = (modelId: string, prompt: string, aspectRatio?: string) => {
   if (!aspectRatio || !modelId.startsWith('gpt-')) {
     return prompt
@@ -101,7 +99,6 @@ type EndpointModelConfig = {
   hook?: ModelHook
   modelId: string
 }
-/** OpenAI-style images endpoint: /images/generations for plain prompts, /images/edits once input images are attached */
 const createImagesEndpointModel = ({baseUrl, headers, hook = passThrough, modelId}: EndpointModelConfig): ImageModelV4 => ({
   specificationVersion: 'v4',
   provider: aiEndpointProvider,
@@ -162,7 +159,6 @@ const createImagesEndpointModel = ({baseUrl, headers, hook = passThrough, modelI
     throw new Error(`${title} returned no image. No layer was added.`)
   },
 })
-/** chat completion endpoint that returns generated images in message.images, used for Gemini image models */
 const createChatImageModel = ({baseUrl, headers, hook = passThrough, modelId}: EndpointModelConfig): ImageModelV4 => ({
   specificationVersion: 'v4',
   provider: aiEndpointProvider,
@@ -212,33 +208,14 @@ const createChatImageModel = ({baseUrl, headers, hook = passThrough, modelId}: E
   },
 })
 
-/**
- * an AI SDK image model for an OpenAI-compatible endpoint like CLIProxyAPI
- *
- * The endpoint receives the model ID without its vendor prefix, so “x-ai/grok-imagine-image-2.0” is requested as “grok-imagine-image-2.0”. Gemini models are served through chat completions, all others through the images endpoints. The hook from the model’s traits gets the last word on every request body.
- */
-export const createAiEndpointModel = ({endpoint, key, model}: {
+export async function generateWithAiEndpoint({endpoint, key, request, signal}: {
   endpoint: string
   key?: string
-  model: ImageModel
-}): ImageModelV4 => {
-  const config: EndpointModelConfig = {
-    baseUrl: normalizeAiEndpoint(endpoint),
-    headers: key ? {authorization: `Bearer ${key}`} : {},
-    hook: findModelTraits(model.shortId)?.hook,
-    modelId: model.shortId,
-  }
-  return /gemini/i.test(model.id) ? createChatImageModel(config) : createImagesEndpointModel(config)
-}
-
-/** Sends an already validated Image API request through the AI SDK instead of OpenRouter. */
-export async function generateWithAiEndpoint({endpoint, key, model, request, signal}: {
-  endpoint: string
-  key?: string
-  model: ImageModel
   request: ImageRequest
   signal?: AbortSignal
 }) {
+  const {model: modelId} = request
+  const createModel = /gemini/i.test(modelId) ? createChatImageModel : createImagesEndpointModel
   const images = request.input_references.map(ref => Uint8Array.fromBase64(ref.image_url.url.slice(ref.image_url.url.indexOf(',') + 1)))
   const bodyOptions: Record<string, string> = {}
   if (request.resolution) {
@@ -248,10 +225,11 @@ export async function generateWithAiEndpoint({endpoint, key, model, request, sig
     bodyOptions.quality = request.quality
   }
   const {image} = await generateImage({
-    model: createAiEndpointModel({
-      endpoint,
-      key,
-      model,
+    model: createModel({
+      baseUrl: normalizeAiEndpoint(endpoint),
+      headers: key ? {authorization: `Bearer ${key}`} : {},
+      hook: findModelTraits(modelId)?.hook,
+      modelId,
     }),
     prompt: images.length ? {
       text: request.prompt,

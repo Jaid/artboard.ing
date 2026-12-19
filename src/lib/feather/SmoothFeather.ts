@@ -9,8 +9,6 @@ const seamSlope = 1
 const tolerance = 1e-3
 
 /**
- * Crease-free feathering that blends like a blurred mask.
- *
  * Instead of offsetting the mask edge, depth t follows a family of nested rounded rectangles: the edges move inward by t × feather while the corner radius grows from the mask’s own radius toward a capsule. Every contour is smooth, so there is no diagonal crease at the corners and no ridge along the center line, and straight edges keep exactly the requested feather width. A quintic profile keeps the alpha ramp continuous up to its curvature, which avoids Mach bands where the ramp starts and ends.
  *
  * Where a layer overlaps artwork that ends inside the feather band, the overlap normally switches from blended to opaque along the edge of that artwork. This method pulls the layer opaque in a smooth wedge toward such seams instead, so the edge of the underlying artwork never shows through as a hard line.

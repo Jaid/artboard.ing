@@ -6,7 +6,7 @@ import {createCanvas} from '#src/lib/image.ts'
 import {AdjustmentRenderer} from './base/AdjustmentRenderer.ts'
 import {adjustColor} from './color.ts'
 
-/** Pixel loop fallback for environments without WebGL 2. Slower, but produces the same look. */
+/** The CPU handles images the GPU cannot render, including those larger than its texture limit. */
 export class CpuAdjustmentRenderer extends AdjustmentRenderer {
   id = 'cpu'
   render(source: AdjustableSource, parameters: AdjustmentParameters): AdjustedImage {

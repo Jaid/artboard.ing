@@ -16,13 +16,11 @@ import {useBusyAction} from '#src/lib/useBusyAction.ts'
 
 import css from './style.module.sass'
 
-/** Raster export of the canvas or a collection image, opened through “Export…” in the menu of a collection tile. */
 export default function ExportDialog() {
   const dialog = useRef<HTMLDialogElement>(null)
   const open = useStore(exportDialogStore, state => state.open)
   const index = useStore(exportDialogStore, state => state.index)
   const ingredient = useStore(projectStore, state => (index ? state.ingredients.find(item => item.index === index) : undefined))
-  // An item removed while its export is open leaves nothing to export.
   const shown = open && (index === 0 || Boolean(ingredient))
   useExclusiveScope('export', shown)
   useEffect(() => {
@@ -79,7 +77,6 @@ function ExportActions({busyText, children, disabled, source}: {
     {busy && <p role='status'>{busyText}</p>}
   </>
 }
-/** the canvas within the frame or around all artwork, at a chosen resolution */
 function CanvasExport() {
   const scope = useStore(exportDialogStore, state => state.scope)
   const allowDownsample = useStore(exportDialogStore, state => state.allowDownsample)
@@ -134,7 +131,6 @@ function CanvasExport() {
     <ExportActions busyText='Rendering native-resolution artwork…' disabled={!plan || plan.limited && !allowDownsample} source={source} />
   </>
 }
-/** a collection image at its own pixels, or its stored file as is */
 function IngredientExport({ingredient}: {ingredient: Ingredient}) {
   const asset = useAsset(ingredient.assetId)
   return <>

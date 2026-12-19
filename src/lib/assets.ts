@@ -11,7 +11,6 @@ export type Asset = {
   blob: Blob
   height: number
   id: string
-  /** object URL for display */
   url: string
   width: number
 }
@@ -157,7 +156,6 @@ export class AssetRegistry {
     }
   }
 
-  /** notifies derived caches that an asset was freed */
   subscribeRelease(listener: ReleaseListener) {
     this.#releaseListeners.add(listener)
     return () => {

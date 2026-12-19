@@ -12,11 +12,6 @@ import {editorStore, projectStore} from './state.ts'
 import {Store} from './store/index.ts'
 
 export type ExportScope = 'content' | 'frame'
-export type ExportPolicy = {
-  allowDownsample?: boolean
-  mode?: 'canvas' | 'custom' | 'detail'
-  scale?: number
-}
 /** what an export renders: the canvas within a region, or a collection image at its own pixels */
 export type ExportSource = {
   /** defaults to the export settings of the editor */
@@ -25,7 +20,12 @@ export type ExportSource = {
 } | {
   ingredient: Ingredient
 }
-export type ExportFormat = {
+type ExportPolicy = {
+  allowDownsample?: boolean
+  mode?: 'canvas' | 'custom' | 'detail'
+  scale?: number
+}
+type ExportFormat = {
   extension: string
   id: string
   lossless?: boolean
@@ -132,11 +132,10 @@ export function getExportPlan(layers: ReadonlyArray<Layer>, region: Rect, policy
 }
 /** “frame” is the region `![0]` shows: the frame, or all artwork while the frame is off */
 export const getExportRegion = (scope: ExportScope) => (scope === 'frame' ? getGenerationRegion(editorStore.state, projectStore.state.layers).frame : getContentBounds(projectStore.state.layers))
-export const currentExportPolicy = (): ExportPolicy => ({
+const currentExportPolicy = (): ExportPolicy => ({
   mode: editorStore.state.exportMode,
   scale: editorStore.state.exportScale,
 })
-
 function drawCanvasExport(scope: ExportScope, format: ExportFormat, policy: ExportPolicy = currentExportPolicy()) {
   const region = getExportRegion(scope)
   if (!region) {
@@ -155,7 +154,7 @@ function drawCanvasExport(scope: ExportScope, format: ExportFormat, policy: Expo
     measureEmpty: false,
   }).canvas
 }
-export const requireIngredientAsset = (ingredient: Ingredient) => {
+const requireIngredientAsset = (ingredient: Ingredient) => {
   const asset = assets.get(ingredient.assetId)
   if (!asset) {
     throw new Error(`The image of ![${ingredient.index}] is not loaded.`)
@@ -193,9 +192,9 @@ const mediaTypeExtensions: Record<string, string> = {
   'image/svg+xml': 'svg',
   'image/x-icon': 'ico',
 }
-export const getExtension = (mediaType: string) => mediaTypeExtensions[mediaType] ?? (/^image\/([\da-z]+)$/.exec(mediaType)?.[1] ?? 'png')
+const getExtension = (mediaType: string) => mediaTypeExtensions[mediaType] ?? (/^image\/([\da-z]+)$/.exec(mediaType)?.[1] ?? 'png')
 /** a file name without characters that common file systems reject, or undefined if nothing usable remains */
-export const sanitizeFileName = (name: string) => {
+const sanitizeFileName = (name: string) => {
   const cleaned = name.replaceAll(/[\u{0}-\u{1F}"*/:<>?\\|]+/gu, ' ').replaceAll(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 100).trim()
   return cleaned || undefined
 }

@@ -14,7 +14,6 @@
   align-items: flex-start
   gap: 6px
 
-// badge colors: pink for imports, green for generations, orange for canvas snapshots
 @mixin kind
   --kind: #e0a0bc
   &[data-kind=snapshot]
@@ -117,7 +116,6 @@
   left: 4px
   bottom: 4px
 
-// a number outside of its tile, like in tooltips and the collection dialog
 .badge
   @include kind
   @include number
@@ -297,11 +295,9 @@
     background: rgb(255 255 255 / 40%)
   @include static
     animation: none
-  // The cancel button only shows up when it is wanted, so the ghost stays calm.
   &:not(:hover, :focus-within) .pendingActions
     opacity: 0
 
-// the captured canvas, faintly, once the inputs of the request are known
 .ghostCanvas
   position: absolute
   inset: 0
@@ -312,7 +308,6 @@
   filter: blur(1.5px) saturate(0.5)
   animation: fade-in 600ms ease-out backwards
 
-// a swirling aurora of the brand colors
 .ghostAurora
   position: absolute
   inset: -60%
@@ -348,7 +343,6 @@
     @include static
       animation: none
 
-// a bright scanline sweeping top to bottom
 .ghostScan
   position: absolute
   inset: 0
@@ -373,7 +367,6 @@
   @include static
     animation: none
 
-// the elapsed time, below the logo
 .ghostStatus
   position: absolute
   z-index: 1

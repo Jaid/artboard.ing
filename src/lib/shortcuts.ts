@@ -66,7 +66,7 @@ export const shortcuts = defineAppHotkeys({
   menuClose: menu('Close menu or dialog', 'Escape'),
 })
 
-export type Shortcut = typeof shortcuts[keyof typeof shortcuts]
+type Shortcut = typeof shortcuts[keyof typeof shortcuts]
 
 /** Overlay components stay mounted while closed. Only suspend the workspace for as long as the overlay is visible. */
 export const useExclusiveScope = (scope: string, open: boolean) => {

@@ -5,7 +5,6 @@ import {Store} from './Store.ts'
 export type CommitOptions = {
   /**
    * Consecutive commits with the same key inside the coalescing window form a single undo step.
-   * Useful for slider drags and pointer moves.
    */
   coalesceKey?: string
   /** maximum pause in milliseconds between coalesced commits, defaults to one second */

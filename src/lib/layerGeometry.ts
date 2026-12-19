@@ -4,7 +4,7 @@ import type {Layer} from './state.ts'
 import {rectCenter, rectIntersection, rectUnion} from './geometry.ts'
 import {getMaskRect} from './mask.ts'
 
-/** The alignment that currently moves a layer’s content, if content-aware alignment is on and found a reliable registration. */
+/** the active alignment, only when enabled and reliable */
 export const getActiveAlignment = (layer: Pick<Layer, 'alignment' | 'contentAware'>) => (layer.contentAware && layer.alignment?.applied ? layer.alignment : undefined)
 
 /** where the layer image is drawn in layer-local coordinates; the layer rect itself still clips it */

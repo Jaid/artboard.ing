@@ -6,7 +6,6 @@ export const maxThumbnailAspect = 2
 const cropTolerance = 0.01
 
 export type ThumbnailFit = {
-  /** width ÷ height of the tile */
   aspect: number
   /** which axis is cut off: “vertical” loses top and bottom, “horizontal” loses left and right */
   crop?: 'horizontal' | 'vertical'

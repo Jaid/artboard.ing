@@ -187,7 +187,6 @@ describe('collection entry orientation', () => {
       width: 200,
       height: 400,
     })
-    // The free rotation of the layer is its own.
     expect(shown.rotation).toBe(15)
     expect(next.layers[1]).toBe(document.layers[1])
     // A kept revision follows as well, and its registration no longer applies.

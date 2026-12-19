@@ -1,6 +1,4 @@
 /**
- * Non-destructive per-layer color adjustments.
- *
  * Every value is normalized to −1…1 with 0 as the neutral position, so documents stay independent of slider scales.
  * The pixel math lives here once as derived parameters; the GPU shader and the CPU fallback both evaluate the same formula.
  */
@@ -18,7 +16,7 @@ export type AdjustmentKey = keyof Adjustments
 
 export const adjustmentKeys = ['brightness', 'contrast', 'gamma', 'saturation', 'vibrance', 'temperature'] as const satisfies ReadonlyArray<AdjustmentKey>
 
-/** Rec. 709 luma weights, the same ones used for drift registration */
+/** luma weights from Rec. 709, also used for drift registration */
 export const lumaWeights = [0.2126, 0.7152, 0.0722] as const
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value))

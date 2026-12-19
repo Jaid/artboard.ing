@@ -1,15 +1,5 @@
+import {workerHandler} from '../WorkerClient.ts'
 import {hasTranslucentPixel} from './scan.ts'
-
-export type TransparencyRequest = {
-  blob: Blob
-  id: number
-}
-
-export type TransparencyResponse = {
-  error?: string
-  id: number
-  transparent?: boolean
-}
 
 /** pixels per readback: huge images need no full-size copy, and transparency near the top ends the scan early */
 const stripPixels = 2 ** 20
@@ -37,13 +27,4 @@ async function scan(blob: Blob) {
     bitmap.close()
   }
 }
-addEventListener('message', (event: MessageEvent<TransparencyRequest>) => {
-  const {id, blob} = event.data
-  scan(blob).then(transparent => postMessage({
-    id,
-    transparent,
-  } satisfies TransparencyResponse)).catch((error: unknown) => postMessage({
-    id,
-    error: String(error),
-  } satisfies TransparencyResponse))
-})
+addEventListener('message', workerHandler(scan))

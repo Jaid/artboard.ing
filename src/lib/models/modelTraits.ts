@@ -108,13 +108,12 @@ const museImageHook: ModelHook = (body, {aspectRatio}) => ({
   ...typeof body.prompt === 'string' ? {prompt: body.prompt.replaceAll(/\[image (?<number>\d+)\]/gu, '@Image$<number>')} : {},
   ...aspectRatio ? {size: getMuseImageSize(parseRatio(aspectRatio))} : {},
 })
-
 /**
  * what is known about models, keyed by minimatch patterns of the model ID
  *
  * Every matching entry applies; for each field, the earliest entry that sets it wins, so specific models come before their families. Vendor, title, icon and input limits always apply. Ratios, controls and reference limits replace the catalog values only while ai_endpoint is set, because they describe what the endpoint is documented or tested to honor – CLIProxyAPI silently answers some catalog ratios with a square. The hook edits each request to the endpoint.
  */
-export const modelTraits: ReadonlyArray<ModelTraits> = [
+const modelTraits: ReadonlyArray<ModelTraits> = [
   {
     // CLIProxyAPI forwards image_size unchecked. The extreme ratios and 8K were verified through OpenRouter’s chat endpoint on 2026-12-10.
     pattern: '{,*/}gemini-nano-banana-3',
@@ -214,7 +213,6 @@ export const modelTraits: ReadonlyArray<ModelTraits> = [
     icon: {url: museIcon},
   },
 ]
-
 const traitsCache = new Map<string, ModelTraits | undefined>
 /** the merged traits of every entry matching the model ID, with the pattern of the most specific one */
 export const findModelTraits = (modelId: string) => traitsCache.getOrInsertComputed(modelId, id => {

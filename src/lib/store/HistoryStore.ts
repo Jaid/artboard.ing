@@ -14,7 +14,7 @@ export type CommitOptions = {
 const coalesceWindow = 1000
 const maxHistory = 200
 
-export type HistoryMeta = {
+type HistoryMeta = {
   canRedo: boolean
   canUndo: boolean
 }

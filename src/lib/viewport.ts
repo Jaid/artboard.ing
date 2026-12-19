@@ -4,9 +4,8 @@ import type {View} from './state.ts'
 import {clamp} from './geometry.ts'
 import {editorStore} from './state.ts'
 
-export const minScale = 0.02
-export const maxScale = 32
-
+const minScale = 0.02
+const maxScale = 32
 const viewportSize: Size = {
   width: 800,
   height: 600,

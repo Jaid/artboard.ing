@@ -47,7 +47,7 @@ export const toGray = (rgba: Uint8ClampedArray, width: number, height: number): 
 }
 
 /** separable box blur, applied twice for an approximately Gaussian kernel */
-export const blur = (image: GrayImage, radius: number): GrayImage => {
+const blur = (image: GrayImage, radius: number): GrayImage => {
   if (radius < 1) {
     return image
   }
@@ -94,7 +94,6 @@ export const blur = (image: GrayImage, radius: number): GrayImage => {
     height,
   }
 }
-
 /** bilinear sample at normalized coordinates, NaN outside */
 const sample = (image: GrayImage, u: number, v: number) => {
   const x = u * image.width - 0.5
